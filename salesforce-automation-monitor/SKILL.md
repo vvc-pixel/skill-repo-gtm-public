@@ -12,7 +12,7 @@ separate **collector** because the data sources differ; the orchestrator
 
 | Source | What it reads | "Failure" means |
 |---|---|---|
-| `bulk` | Bulk API v2 jobs REST (`/jobs/ingest`, `/jobs/query`) | job `Failed`/`Aborted`, or `JobComplete` with failed rows (errors sampled from `failedResults`) |
+| `bulk` | Bulk API v2 jobs REST (`/jobs/ingest`, `/jobs/query`) | job `Failed`/`Aborted`, or `JobComplete` with failed rows. Default = states + counts; `--bulk-results` adds per-record failed + successful results (error samples, verified succeeded/created/updated/failed) |
 | `apex` | SOQL on `AsyncApexJob` + `CronTrigger` | job `Failed`/`Aborted` or `NumberOfErrors > 0`; **or** a schedule in ERROR/overdue that should have fired and didn't |
 | `events` | `/limits` platform-event keys + `EventBusSubscriber` | publish capacity near the cap; subscriber lagging or retrying |
 
@@ -38,6 +38,10 @@ say so in one line; don't pad it.
 - `--target-org ALIAS` — org alias (omit = `sf` default org).
 - `--hours N` — window (e.g. `48` after a long weekend, `2` for a spot check).
 - `--kinds ingest` — bulk only: restrict job kinds (default `ingest,query`).
+- `--bulk-results` — bulk only: download per-record failed + successful results for
+  each terminal ingest job (error samples + verified succeeded/created/updated/failed
+  counts). **Expensive** — the success CSV can be as large as the job — so it's
+  off by default; turn it on for a record-level audit, not the daily run.
 - `--event-threshold-pct 80` — events: flag publish capacity at/above this %% used.
 - `--fail-exit` — exit non-zero when anything is flagged (alert-only schedulers).
 - `--html PATH` / `--out PATH` — also write a dark-themed HTML / markdown file.
@@ -71,6 +75,11 @@ In a CLI-less cron/CI context, set `SF_ACCESS_TOKEN` + `SF_INSTANCE_URL` and add
   call for accurate processed/failed numbers. A `Failed` ingest job that died
   before processing rows (bad CSV/schema) legitimately has an empty
   `failedResults` — the state alone is the signal.
+- Bulk `--bulk-results`: this downloads the full result CSVs per terminal ingest
+  job. `successfulResults` has one row per successfully processed record, so on a
+  multi-million-row load it's a large transfer — keep it for on-demand audits,
+  not the every-morning loop. Query jobs have no failed/successful result sets
+  (their output *is* the query results); they're noted and skipped in deep mode.
 - Apex: `CronTrigger` is the only way to catch a job that *should have fired and
   didn't*. ERROR/DELETED/BLOCKED states and overdue WAITING schedules are flagged.
 - A collector that errors (perms, edition) degrades to a one-line note in its own

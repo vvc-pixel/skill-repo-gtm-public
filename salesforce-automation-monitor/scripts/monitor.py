@@ -44,6 +44,10 @@ def main():
     ap.add_argument("--api-version", help="Pin API version e.g. 63.0 (default: auto-detect latest).")
     ap.add_argument("--kinds", default="ingest,query", help="Bulk: which job kinds (default ingest,query).")
     ap.add_argument("--max-error-samples", type=int, default=5, help="Bulk: distinct errors per failed job.")
+    ap.add_argument("--bulk-results", action="store_true",
+                    help="Bulk: download per-record failed + successful results for each terminal "
+                         "ingest job (error samples, verified succeeded/created/updated/failed counts). "
+                         "Expensive — off by default.")
     ap.add_argument("--event-threshold-pct", type=float, default=80.0,
                     help="Events: flag publish capacity at/above this %% used (default 80).")
     ap.add_argument("--html", metavar="PATH", help="Also write a dark-themed HTML report.")
@@ -63,6 +67,7 @@ def main():
     cfg = {
         "kinds": [k.strip() for k in args.kinds.split(",") if k.strip()],
         "max_error_samples": args.max_error_samples,
+        "bulk_results": args.bulk_results,
         "event_threshold_pct": args.event_threshold_pct,
     }
 
