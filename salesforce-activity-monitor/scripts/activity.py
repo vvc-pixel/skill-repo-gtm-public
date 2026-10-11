@@ -46,7 +46,11 @@ def available_fields(sf, sobject):
     """Field API names the running user can see on an SObject (empty set if N/A)."""
     try:
         d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-        return {f["name"] for f in d.get("fields", [])}
+        fields = d.get("fields", [])
+        # Include relationship names (Owner, Who, What) so dotted fields like
+        # Owner.Name survive selectable(); describe only lists OwnerId etc.
+        return ({f["name"] for f in fields}
+                | {f["relationshipName"] for f in fields if f.get("relationshipName")})
     except Exception:
         return set()
 
