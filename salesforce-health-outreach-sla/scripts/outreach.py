@@ -46,7 +46,7 @@ from sf_common import SF, parse_sf_dt, soql_get, in_list
 BUCKETS = [("< 4h", 0), ("4–24h", 4), ("1–3d", 24), ("3–7d", 72), ("> 7d", 168)]
 CHUNK = 200
 BASE_FIELDS = {
-    "Case": ["Id", "Status", "Priority", "Origin", "CreatedDate", "IsClosed",
+    "Case": ["Id", "CaseNumber", "Status", "Priority", "Origin", "CreatedDate", "IsClosed",
              "OwnerId", "Owner.Name", "RecordTypeId", "RecordType.Name"],
     "Lead": ["Id", "Status", "LeadSource", "CreatedDate", "IsConverted",
              "OwnerId", "Owner.Name", "RecordTypeId", "RecordType.Name"],
@@ -303,11 +303,12 @@ def main():
 
     def rec_table(rows, title, age_label="Age"):
         L.append(title)
-        L.append(f"| Patient | Object | Record type | Status | Owner / queue | {age_label} |")
-        L.append("|---|---|---|---|---|---:|")
+        # Case # lets an authorized user open the record; it isn't patient-identifying.
+        L.append(f"| Patient | Case # | Object | Record type | Status | Owner / queue | {age_label} |")
+        L.append("|---|---|---|---|---|---|---:|")
         for r in rows[: args.list_rows]:
             age = fmt_age(r["_ttc"]) if age_label != "Age" else fmt_age(r["_age"])
-            L.append(f"| {pseudonym(r['Id'])} | {r['_obj']} | {sanitize(soql_get(r, 'RecordType.Name'))} "
+            L.append(f"| {pseudonym(r['Id'])} | {r.get('CaseNumber') or '—'} | {r['_obj']} | {sanitize(soql_get(r, 'RecordType.Name'))} "
                      f"| {sanitize(r.get('Status') or '—')} | {sanitize(owner_label(r))} | {age} |")
         if len(rows) > args.list_rows:
             L.append(f"\n_+{len(rows) - args.list_rows} more._")
