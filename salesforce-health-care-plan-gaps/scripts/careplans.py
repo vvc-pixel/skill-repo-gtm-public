@@ -36,8 +36,8 @@ import argparse
 import datetime as dt
 from collections import defaultdict
 
-from phi_guard import PHI_BANNER, assert_safe_fields, pseudonym, small_cell
-from sf_common import SF, parse_sf_dt, soql_get
+from phi_guard import PHI_BANNER, assert_safe_fields, pseudonym, redact, small_cell
+from sf_common import SF, parse_sf_dt, soql_get, in_list
 
 CLOSED_WORDS = ["complet", "closed", "cancel", "inactive", "revok", "error", "ended",
                 "terminat", "discharg", "achieved", "done", "declin", "withdrawn"]
@@ -173,10 +173,6 @@ def chunks(ids):
         yield ids[i:i + CHUNK]
 
 
-def in_list(ids):
-    return ", ".join(f"'{x}'" for x in ids)
-
-
 def csv_set(s):
     return [x.strip().lower() for x in (s or "").split(",") if x.strip()]
 
@@ -289,7 +285,9 @@ def main():
         pat = p.get(pob.patient["name"]) if pob.patient else None
         return (pseudonym(pat or pid), owner_label(p) or "—",
                 sanitize(soql_get(p, rel(pob.program)), 40) if pob.program else "—",
-                sanitize(soql_get(p, rel(pob.team)), 40) if pob.team else "—")
+                # Care teams are per patient and often named after them
+                # ("Jane Doe Care Team"), so scrub the name before printing.
+                sanitize(redact(soql_get(p, rel(pob.team))), 40) if pob.team else "—")
 
     last_touch = {}
 

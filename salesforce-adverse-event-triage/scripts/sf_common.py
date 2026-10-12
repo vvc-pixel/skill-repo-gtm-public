@@ -126,3 +126,34 @@ def soql_get(rec, path, default="—"):
         if cur is None:
             return default
     return cur
+
+
+def soql_str(v):
+    """Escape a value for a single-quoted SOQL string literal."""
+    return str(v).replace("\\", "\\\\").replace("'", "\\'")
+
+
+def in_list(vals):
+    """'a', 'b', ... for a SOQL IN (...) clause, each value escaped."""
+    return ", ".join(f"'{soql_str(v)}'" for v in vals)
+
+
+def available_fields(sf, sobject):
+    """Field + relationship names the running user can see on an SObject, or None
+    if describe fails. Relationship names (Owner, Account, Who) are included so
+    dotted paths like Owner.Name survive selectable(); describe lists OwnerId."""
+    try:
+        d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
+    except Exception:
+        return None
+    fields = d.get("fields", [])
+    return ({f["name"] for f in fields}
+            | {f["relationshipName"] for f in fields if f.get("relationshipName")})
+
+
+def selectable(desired, have):
+    """Keep plain fields that exist and dotted paths whose relationship exists.
+    have=None (describe failed) keeps everything and lets the query decide."""
+    if have is None:
+        return list(desired)
+    return [f for f in desired if f.split(".")[0] in have]

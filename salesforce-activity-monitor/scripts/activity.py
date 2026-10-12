@@ -30,7 +30,7 @@ import argparse
 import datetime as dt
 from collections import Counter, defaultdict
 
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, available_fields, selectable
 
 # Desired fields per object; intersected with what the org actually exposes so a
 # trimmed-down or permission-restricted profile degrades instead of erroring.
@@ -40,29 +40,6 @@ TASK_FIELDS = ["Id", "Subject", "OwnerId", "Owner.Name", "Status", "Priority",
 EVENT_FIELDS = ["Id", "Subject", "OwnerId", "Owner.Name", "ActivityDate",
                 "CreatedDate", "DurationInMinutes", "Type", "IsAllDayEvent",
                 "WhoId", "WhatId"]
-
-
-def available_fields(sf, sobject):
-    """Field API names the running user can see on an SObject (empty set if N/A)."""
-    try:
-        d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-        fields = d.get("fields", [])
-        # Include relationship names (Owner, Who, What) so dotted fields like
-        # Owner.Name survive selectable(); describe only lists OwnerId etc.
-        return ({f["name"] for f in fields}
-                | {f["relationshipName"] for f in fields if f.get("relationshipName")})
-    except Exception:
-        return set()
-
-
-def selectable(desired, have):
-    """Keep dotted relationship fields whose root field exists, plus plain fields."""
-    out = []
-    for f in desired:
-        root = f.split(".")[0]
-        if (root in have) if "." in f else (f in have):
-            out.append(f)
-    return out
 
 
 def sanitize(s, limit=None):
@@ -143,14 +120,14 @@ def main():
     notes = []
     if "task" in kinds:
         have = available_fields(sf, "Task")
-        fields = selectable(TASK_FIELDS, have) or ["Id", "OwnerId", "CreatedDate"]
+        fields = selectable(TASK_FIELDS, have) if have else ["Id", "OwnerId", "CreatedDate"]
         for t in sf.soql(f"SELECT {', '.join(fields)} FROM Task WHERE {base_where}"):
             t["_obj"] = "Task"
             t["_kind"] = task_kind(t)
             records.append(t)
     if "event" in kinds:
         have = available_fields(sf, "Event")
-        fields = selectable(EVENT_FIELDS, have) or ["Id", "OwnerId", "CreatedDate"]
+        fields = selectable(EVENT_FIELDS, have) if have else ["Id", "OwnerId", "CreatedDate"]
         for e in sf.soql(f"SELECT {', '.join(fields)} FROM Event WHERE {base_where}"):
             e["_obj"] = "Event"
             e["_kind"] = "Meeting"

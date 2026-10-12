@@ -29,7 +29,7 @@ import datetime as dt
 import statistics
 from collections import defaultdict
 
-from sf_common import SF, parse_sf_dt
+from sf_common import SF, parse_sf_dt, soql_str, in_list
 
 CHUNK = 200  # ids per IN (...) clause
 # (key, label, higher_is_better) metrics compared against the team median.
@@ -48,14 +48,6 @@ def sanitize(s, limit=None):
     if limit and len(s) > limit:
         s = s[: limit - 1].rstrip() + "…"
     return s
-
-
-def soql_str(v):
-    return str(v).replace("\\", "\\\\").replace("'", "\\'")
-
-
-def in_list(ids):
-    return ", ".join(f"'{soql_str(x)}'" for x in ids)
 
 
 def to_date(s):

@@ -28,7 +28,7 @@ import argparse
 import datetime as dt
 from collections import defaultdict
 
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, available_fields, selectable, soql_str, in_list
 
 # Desired fields per object; intersected with what the org exposes so a trimmed
 # profile (or an org without Contracts / Case escalation) degrades, not errors.
@@ -56,36 +56,6 @@ def sanitize(s, limit=None):
     return s
 
 
-def soql_str(v):
-    return str(v).replace("\\", "\\\\").replace("'", "\\'")
-
-
-def available_fields(sf, sobject):
-    """Field API names the running user can see on an SObject (empty set if N/A)."""
-    try:
-        d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-        fields = d.get("fields", [])
-        # Include relationship names (Owner, Account, Parent) so dotted fields
-        # like Owner.Name survive the root check; describe only lists OwnerId etc.
-        return ({f["name"] for f in fields}
-                | {f["relationshipName"] for f in fields if f.get("relationshipName")})
-    except Exception:
-        return set()
-
-
-def selectable(desired, have):
-    """Keep dotted relationship fields whose root (Id) field exists, plus plain fields."""
-    out = []
-    for f in desired:
-        if "." in f:
-            root = f.split(".")[0]
-            if root in have or f"{root}Id" in have:
-                out.append(f)
-        elif f in have:
-            out.append(f)
-    return out
-
-
 def owner_clause(owner):
     """--owner accepts a User Id (005…) or a name fragment (LIKE match)."""
     if not owner:
@@ -99,10 +69,6 @@ def chunks(ids, n=CHUNK):
     ids = list(ids)
     for i in range(0, len(ids), n):
         yield ids[i:i + n]
-
-
-def in_list(ids):
-    return ", ".join(f"'{soql_str(x)}'" for x in ids)
 
 
 def to_date(s):
@@ -156,7 +122,7 @@ def main():
     own = owner_clause(args.owner)
 
     # 1. Renewal opportunities (needs Opportunity.Type).
-    have_opp = available_fields(sf, "Opportunity")
+    have_opp = available_fields(sf, "Opportunity") or set()
     use_opps = "Type" in have_opp
     opps = []
     if use_opps:
@@ -177,7 +143,7 @@ def main():
         notes.append("Opportunity.Type is not available — renewal opps skipped; using Contract.EndDate only.")
 
     # 2. Contracts ending in the window.
-    have_con = available_fields(sf, "Contract")
+    have_con = available_fields(sf, "Contract") or set()
     use_contracts = "EndDate" in have_con
     contracts = []
     if use_contracts:
@@ -233,7 +199,7 @@ def main():
                 notes.append(f"Account lookup failed ({str(e).splitlines()[0]}) — no last-activity signal.")
                 break
 
-        have_case = available_fields(sf, "Case")
+        have_case = available_fields(sf, "Case") or set()
         if "AccountId" in have_case:
             fields = selectable(CASE_FIELDS, have_case)
             if "IsEscalated" not in have_case:

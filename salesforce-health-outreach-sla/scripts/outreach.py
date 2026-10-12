@@ -40,7 +40,7 @@ import datetime as dt
 from collections import defaultdict
 
 from phi_guard import PHI_BANNER, assert_safe_fields, pseudonym, small_cell
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, in_list
 
 # Age buckets in hours; label + lower bound (ascending).
 BUCKETS = [("< 4h", 0), ("4–24h", 4), ("1–3d", 24), ("3–7d", 72), ("> 7d", 168)]
@@ -97,10 +97,6 @@ def fmt_age(h):
 def chunks(ids):
     for i in range(0, len(ids), CHUNK):
         yield ids[i:i + CHUNK]
-
-
-def in_list(vals):
-    return ", ".join("'" + str(v).replace("'", "\\'") + "'" for v in vals)
 
 
 def csv_list(s):

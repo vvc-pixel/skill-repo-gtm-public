@@ -30,7 +30,7 @@ import datetime as dt
 import json
 from collections import Counter, defaultdict
 
-from sf_common import SF, soql_get
+from sf_common import SF, soql_get, available_fields, selectable, in_list
 
 # Desired Campaign fields; intersected with what the org exposes so a restricted
 # profile (e.g. no cost-field FLS) degrades instead of erroring.
@@ -41,40 +41,10 @@ CAMPAIGN_FIELDS = ["Id", "Name", "Type", "Status", "IsActive", "StartDate", "End
 CHUNK = 150  # ids per IN (...) clause — keeps the GET URL comfortably short
 
 
-def available_fields(sf, sobject):
-    """Field API names the running user can see on an SObject (empty set if N/A)."""
-    try:
-        d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-        fields = d.get("fields", [])
-        # Include relationship names (Owner, Account, Parent) so dotted fields
-        # like Owner.Name survive the root check; describe only lists OwnerId etc.
-        return ({f["name"] for f in fields}
-                | {f["relationshipName"] for f in fields if f.get("relationshipName")})
-    except Exception:
-        return set()
-
-
-def selectable(desired, have):
-    """Keep dotted relationship fields whose root (…Id) field exists, plus plain fields."""
-    out = []
-    for f in desired:
-        if "." in f:
-            root = f.split(".")[0]
-            if root in have or f"{root}Id" in have:
-                out.append(f)
-        elif f in have:
-            out.append(f)
-    return out
-
-
 def chunks(seq, n=CHUNK):
     seq = list(seq)
     for i in range(0, len(seq), n):
         yield seq[i:i + n]
-
-
-def in_list(ids):
-    return ", ".join(f"'{i}'" for i in ids)
 
 
 def money(v):
