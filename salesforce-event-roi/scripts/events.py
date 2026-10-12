@@ -32,7 +32,7 @@ import datetime as dt
 import json
 from collections import Counter, defaultdict
 
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, available_fields, soql_str, in_list
 
 CAMPAIGN_FIELDS = ["Id", "Name", "Type", "Status", "StartDate", "EndDate",
                    "BudgetedCost", "ActualCost"]
@@ -44,27 +44,10 @@ MEMBER_FIELDS_MIN = "Id, CampaignId, Status, HasResponded, LeadId, ContactId"
 CHUNK = 150  # ids per IN (...) clause — keeps the GET URL comfortably short
 
 
-def available_fields(sf, sobject):
-    """Field API names the running user can see on an SObject (empty set if N/A)."""
-    try:
-        d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-        return {f["name"] for f in d.get("fields", [])}
-    except Exception:
-        return set()
-
-
 def chunks(seq, n=CHUNK):
     seq = list(seq)
     for i in range(0, len(seq), n):
         yield seq[i:i + n]
-
-
-def in_list(ids):
-    return ", ".join(f"'{i}'" for i in ids)
-
-
-def soql_str(s):
-    return s.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def money(v):

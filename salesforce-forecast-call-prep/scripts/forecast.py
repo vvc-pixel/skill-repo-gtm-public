@@ -34,7 +34,7 @@ import datetime as dt
 import re
 from collections import defaultdict
 
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, soql_str
 
 OPP_FIELDS = ["Id", "Name", "StageName", "Amount", "CloseDate", "ForecastCategoryName",
               "IsClosed", "IsWon", "CreatedDate", "OwnerId", "Owner.Name", "Account.Name"]
@@ -59,10 +59,6 @@ def sanitize(s, limit=None):
     if limit and len(s) > limit:
         s = s[: limit - 1].rstrip() + "…"
     return s
-
-
-def soql_str(s):
-    return s.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def short_err(e):

@@ -33,7 +33,7 @@ import re
 from collections import defaultdict
 from statistics import median
 
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, available_fields, selectable, soql_str
 
 # Desired Opportunity fields; intersected with what the org exposes so a trimmed
 # profile (or an org without LastStageChangeDate) degrades instead of erroring.
@@ -64,35 +64,11 @@ def sanitize(s, limit=None):
     return s
 
 
-def soql_str(s):
-    return s.replace("\\", "\\\\").replace("'", "\\'")
-
-
 def owner_clause(owner):
     """--owner accepts a User Id (005…) or a name fragment."""
     if re.fullmatch(r"005[A-Za-z0-9]{12}([A-Za-z0-9]{3})?", owner):
         return f"OwnerId = '{owner}'"
     return f"Owner.Name LIKE '%{soql_str(owner)}%'"
-
-
-def available_fields(sf, sobject):
-    """Field + relationship names the running user can see (None if describe fails)."""
-    try:
-        d = sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-    except Exception:
-        return None
-    have = set()
-    for f in d.get("fields", []):
-        have.add(f["name"])
-        if f.get("relationshipName"):
-            have.add(f["relationshipName"])
-    return have
-
-
-def selectable(desired, have):
-    if have is None:
-        return list(desired)
-    return [f for f in desired if f.split(".")[0] in have]
 
 
 def query_in(sf, template, ids):

@@ -31,7 +31,7 @@ import datetime as dt
 import re
 from collections import Counter
 
-from sf_common import SF, parse_sf_dt, soql_get
+from sf_common import SF, parse_sf_dt, soql_get, available_fields, selectable, soql_str
 
 ACCOUNT_FIELDS = ["Id", "Name", "Type", "Industry", "AnnualRevenue", "NumberOfEmployees",
                   "Website", "Phone", "BillingCity", "BillingState", "BillingCountry",
@@ -70,36 +70,12 @@ def sanitize(s, limit=None):
     return s
 
 
-def soql_str(s):
-    return s.replace("\\", "\\\\").replace("'", "\\'")
-
-
 def short_err(e):
     return sanitize(str(e).splitlines()[0], 120)
 
 
 def describe(sf, sobject):
     return sf.get_json(f"/services/data/v{sf.version}/sobjects/{sobject}/describe")
-
-
-def available_fields(sf, sobject):
-    """Field + relationship names the running user can see (None if describe fails)."""
-    try:
-        d = describe(sf, sobject)
-    except Exception:
-        return None
-    have = set()
-    for f in d.get("fields", []):
-        have.add(f["name"])
-        if f.get("relationshipName"):
-            have.add(f["relationshipName"])
-    return have
-
-
-def selectable(desired, have):
-    if have is None:
-        return list(desired)
-    return [f for f in desired if f.split(".")[0] in have]
 
 
 def to_date(v):
