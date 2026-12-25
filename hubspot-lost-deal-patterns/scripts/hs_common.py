@@ -75,12 +75,15 @@ class HS:
     # -- low level ---------------------------------------------------------- #
     def _request(self, method, path, body=None, _tries=4):
         url = path if path.startswith("http") else f"{self.base}{path}"
+        if not url.lower().startswith("https://"):
+            sys.exit(f"ERROR: refusing to send the access token to a non-HTTPS URL: {url.split('?')[0]}")
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
         })
+        # Unredirected: urllib would otherwise resend the token to any redirect target.
+        req.add_unredirected_header("Authorization", f"Bearer {self.token}")
         for attempt in range(_tries):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:

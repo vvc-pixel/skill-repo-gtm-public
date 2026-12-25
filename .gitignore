@@ -1,0 +1,10 @@
+# Skill run output can contain CRM data / PII — keep it out of the repo.
+*.html
+*.csv
+*.json
+reports/
+out/
+.env*
+.claude/settings.local.json
+.DS_Store
+__pycache__/
