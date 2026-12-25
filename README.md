@@ -90,7 +90,7 @@ skill name (`salesforce-*`, `hubspot-*`).
 
 ### Healthcare & Life Sciences — Health Cloud, med-device / pharma field teams
 
-These skills are **PHI-safe by construction** — see [PHI handling](#phi-handling).
+These skills are **designed to reduce PHI exposure** — see [PHI handling](#phi-handling).
 
 | Skill | What it does |
 |---|---|
@@ -122,7 +122,8 @@ code, not in the prompt:
 - Every SOQL select list is checked; a query naming a patient field (Name,
   Birthdate, Email, Phone, address, MRN, free-text Description…) is refused.
 - Patients appear only as salted, non-reversible pseudonyms (`P-3f9a1c`).
-- Free text, where a skill genuinely needs it, is scrubbed with `redact()` first.
+- Free text, where a skill genuinely needs it, is scrubbed with `redact()` first
+  (best-effort pattern matching, so it can miss identifiers).
 - Counts below a minimum cell size are shown as `<5`.
 
 Set `PHI_GUARD_SALT` in the scheduler env so pseudonyms are stable across runs,
@@ -161,3 +162,7 @@ Claude `/loop` in plain English, for example:
 Or run it from cron/CI with the token env vars set and `--fail-exit` so the job
 goes red only on a real signal. See each skill's `SKILL.md` for a tailored
 scheduling recipe.
+
+## License
+
+[MIT](LICENSE)

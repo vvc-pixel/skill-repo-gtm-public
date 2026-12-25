@@ -73,10 +73,13 @@ class SF:
     # -- low level ---------------------------------------------------------- #
     def _raw(self, path, accept="application/json"):
         url = path if path.startswith("http") else f"{self.base}{path}"
+        if not url.lower().startswith("https://"):
+            sys.exit(f"ERROR: refusing to send the access token to a non-HTTPS URL: {url.split('?')[0]}")
         req = urllib.request.Request(url, headers={
-            "Authorization": f"Bearer {self.token}",
             "Accept": accept,
         })
+        # Unredirected: urllib would otherwise resend the token to any redirect target.
+        req.add_unredirected_header("Authorization", f"Bearer {self.token}")
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read().decode("utf-8")
