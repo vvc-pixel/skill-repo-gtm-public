@@ -59,7 +59,7 @@ python3 scripts/outreach.py --target-org <alias>
 
 1. **Lead with the banner** — open breaches first (patients still waiting), then
    at-risk ones you can still save, then uncontacted records stuck in a queue.
-   Refer to patients only by their `P-xxxxxx` pseudonym.
+   Refer to patients only by their `P-xxxxxx` pseudonym and, for Cases, the case number.
 2. **Then performance** — % within SLA and median time to contact; which queue /
    owner / record type carries the breaches.
 3. **Note the caveats the report prints** — sources not readable, records with
@@ -94,8 +94,10 @@ verbatim copy of the repo's shared helper) is used as follows:
   comments are never selected — only Ids, statuses, priorities, origins, dates,
   record types and owner / queue names. History is read for `Field = 'Status'`
   only.
-- **Pseudonyms only.** Records are shown as `pseudonym(id)`; CaseNumbers and
-  raw Ids are never printed.
+- **Pseudonyms + case numbers.** Patients are shown as `pseudonym(id)`. Case
+  rows also show the `CaseNumber` so an authorized user can open the record in
+  Salesforce; a case number alone doesn't identify a patient. Lead rows have no
+  number and show "—". Raw Ids are never printed.
 - **Ages, not dates.** Patient rows show age / time-to-contact, not timestamps.
 - **Small cells suppressed.** Breakdown counts go through `small_cell()` (`<5`),
   and a median is only shown when it rests on at least the minimum cell size.

@@ -83,8 +83,11 @@ verbatim copy of the repo's shared helper) is used as follows:
   never selected. The script selects Ids, statuses, priorities, types, dates,
   owner / queue names and care-program / care-team names (explicitly
   allow-listed — they are program and team names, not patient data).
-- **Pseudonyms only.** A patient is shown as `pseudonym(id)` — the plan's
-  patient lookup when one exists, else the plan Id. Raw Ids are never printed.
+- **Pseudonyms + case numbers.** A patient is shown as `pseudonym(id)` — the
+  plan's patient lookup when one exists, else the plan Id. On the legacy model
+  (plans are Cases) rows also show the plan's `CaseNumber`, so an authorized
+  user can open it in Salesforce; the newer CarePlan model has no number and
+  shows "—". Raw Ids are never printed.
 - **Ages, not dates.** Patient rows show *days overdue* / *days since last touch*
   rather than calendar dates.
 - **Small cells suppressed.** Breakdown counts go through `small_cell()` and

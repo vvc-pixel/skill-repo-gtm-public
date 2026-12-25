@@ -272,7 +272,9 @@ def main():
     # ---- Plans --------------------------------------------------------------- #
     pob = m["plan"]
     where = [w for w in (m["plan_where"], f"({args.where})" if args.where else "") if w]
-    plans = sf.soql(f"SELECT {', '.join(pob.select())} FROM {m['plan_obj']}"
+    # Legacy plans are Cases: CaseNumber lets an authorized user open the record.
+    extra = ["CaseNumber"] if m["plan_obj"] == "Case" else []
+    plans = sf.soql(f"SELECT {', '.join(pob.select(extra))} FROM {m['plan_obj']}"
                     + (f" WHERE {' AND '.join(where)}" if where else ""))
     if m["model"] == "new" and pob.status:
         plans = [p for p in plans if not is_closed(p.get(pob.status))]
@@ -288,6 +290,9 @@ def main():
                 # Care teams are per patient and often named after them
                 # ("Jane Doe Care Team"), so scrub the name before printing.
                 sanitize(redact(soql_get(p, rel(pob.team))), 40) if pob.team else "—")
+
+    def case_no(pid):
+        return plan_by_id.get(pid, {}).get("CaseNumber") or "—"
 
     last_touch = {}
 
@@ -384,11 +389,11 @@ def main():
 
     def item_table(rows, title):
         L.append(title)
-        L.append("| Patient | Item | Days overdue | Priority | Type | Owner | Program |")
-        L.append("|---|---|---:|---|---|---|---|")
+        L.append("| Patient | Case # | Item | Days overdue | Priority | Type | Owner | Program |")
+        L.append("|---|---|---|---:|---|---|---|---|")
         for x in sorted(rows, key=lambda x: -x["days"])[: args.list_rows]:
             pat, powner, prog, _team = plan_ctx(x["plan"])
-            L.append(f"| {pat} | {x['kind']} | {x['days']} | {sanitize(x['priority'] or '—')} "
+            L.append(f"| {pat} | {case_no(x['plan'])} | {x['kind']} | {x['days']} | {sanitize(x['priority'] or '—')} "
                      f"| {sanitize(x['type'] or '—', 30)} | {sanitize(x['owner'] or powner)} | {prog} |")
         if len(rows) > args.list_rows:
             L.append(f"\n_+{len(rows) - args.list_rows} more._")
@@ -408,11 +413,11 @@ def main():
                  "skipped._\n")
     if stale:
         L.append(f"## 💤 Stale care plans — nothing touched in {args.stale_days}+ days ({len(stale)})\n")
-        L.append("| Patient | Days since last touch | Owner | Program | Care team |")
-        L.append("|---|---:|---|---|---|")
+        L.append("| Patient | Case # | Days since last touch | Owner | Program | Care team |")
+        L.append("|---|---|---:|---|---|---|")
         for s in sorted(stale, key=lambda s: -s["days"])[: args.list_rows]:
             pat, powner, prog, team = plan_ctx(s["plan"])
-            L.append(f"| {pat} | {s['days']} | {sanitize(powner)} | {prog} | {team} |")
+            L.append(f"| {pat} | {case_no(s['plan'])} | {s['days']} | {sanitize(powner)} | {prog} | {team} |")
         if len(stale) > args.list_rows:
             L.append(f"\n_+{len(stale) - args.list_rows} more._")
         L.append("")
