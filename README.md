@@ -24,6 +24,16 @@ Every skill follows the same design:
 
 ## Setup
 
+### MCP servers (pilot)
+
+Two skills now read your CRM through the vendors' hosted MCP servers, with no
+token or CLI needed for interactive use:
+[salesforce-pipeline-snapshot](salesforce-pipeline-snapshot) and
+[hubspot-ticket-trends](hubspot-ticket-trends). Follow the
+[MCP setup guide](docs/mcp-setup.md).
+
+The rest, and any scheduled run, use the script setup below.
+
 ### Salesforce
 
 Authenticate the `sf` CLI once — the skills borrow its auto-refreshing token, so
@@ -70,7 +80,7 @@ skill name (`salesforce-*`, `hubspot-*`).
 | [salesforce-account-brief](salesforce-account-brief) | One-page pre-meeting brief — account snapshot, key contacts, open and recently closed opps, open cases, recent activity, and Gong calls if installed. |
 | [salesforce-renewal-watch](salesforce-renewal-watch) | Renewals in the next 90 days (renewal opps and/or Contract end dates) ranked by risk — cases/escalations, case trend, account silence, stage lag, downsell. |
 | [salesforce-rep-scorecard](salesforce-rep-scorecard) | Per-rep manager scorecard vs prior period — activity, pipeline created, won, win rate, cycle, deal size, stale opps; flags below-median and zero-activity reps. |
-| [salesforce-pipeline-snapshot](salesforce-pipeline-snapshot) | Point-in-time open-pipeline dashboard — value/weighted by stage, month, owner, category; coverage vs target. |
+| [salesforce-pipeline-snapshot](salesforce-pipeline-snapshot) | **MCP.** Point-in-time open-pipeline dashboard — value/weighted by stage, month, owner, category; coverage vs target. |
 | [salesforce-activity-monitor](salesforce-activity-monitor) | Day-over-day rep activity (Tasks + Events); flags reps who went dark. |
 | [gong-conversation-insights](gong-conversation-insights) | Gong managed-package call insights — volume, talk time, pipeline linkage, themes. |
 | [hubspot-deal-movement](hubspot-deal-movement) | Day-over-day deal-pipeline movement from property history — advances, slips, wins, losses. |
@@ -111,7 +121,7 @@ These skills are **designed to reduce PHI exposure** — see [PHI handling](#phi
 | [hubspot-data-hygiene](hubspot-data-hygiene) | Read-only CRM data-quality audit across Deals / Contacts / Companies. |
 | [salesforce-support-sla-monitor](salesforce-support-sla-monitor) | Open-case SLA/backlog risk — milestone breaches, escalations, aging, unassigned-in-queue, first-response gaps. |
 | [salesforce-case-trends](salesforce-case-trends) | Day-over-day Case volume + semantic topic classification from Descriptions. |
-| [hubspot-ticket-trends](hubspot-ticket-trends) | Day-over-day Ticket volume + semantic topic classification from subject/content. |
+| [hubspot-ticket-trends](hubspot-ticket-trends) | **MCP.** Day-over-day Ticket volume + semantic topic classification from subject/content. |
 
 ## PHI handling
 
