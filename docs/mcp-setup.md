@@ -1,8 +1,8 @@
 # Connect the Salesforce and HubSpot MCP servers
 
-Two skills read your CRM through the vendors' own hosted MCP servers:
-`salesforce-pipeline-snapshot` and `hubspot-ticket-trends`. Connect once and
-Claude can run them. Every request runs as the person who signed in and can only
+The skills marked **MCP** in the [README](../README.md#skills-by-persona) read your
+CRM through the vendors' own hosted MCP servers. Connect once and Claude can run
+them. Every request runs as the person who signed in and can only
 see what that person can see.
 
 **Start with a sandbox or test account.** Never commit a client secret.
@@ -79,7 +79,15 @@ auto-approve its `manage_*` tools.
 - **Healthcare skills.** Their scripts strip patient details *before* Claude sees
   the data. Over MCP, Claude would receive the raw records first. Don't run them
   that way.
-- **Everything else**, until it's converted.
+- **`salesforce-org-limits-monitor` and `salesforce-automation-monitor`.** They read
+  platform usage and job status, which `sobject-reads` doesn't offer.
+- **The other HubSpot skills**, until they're converted.
+
+## Keep an eye on call volume
+
+Every query counts against your org's daily API limit. Most Salesforce skills make
+fewer than 30 calls per run. `salesforce-event-roi` can make more, because it checks
+each event separately, and so can any skill on a large org.
 
 ## If it doesn't connect
 

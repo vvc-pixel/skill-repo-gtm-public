@@ -6,33 +6,33 @@ question into a single command you can run by hand or on a schedule.
 
 Every skill follows the same design:
 
-- **Read-only.** SOQL `SELECT`s / REST `GET`s on Salesforce; Search API + batch
-  reads on HubSpot. Nothing is ever written back to your org.
-- **Standard-library Python.** No `pip install`, no dependencies to manage.
-- **Deterministic script + semantic layer.** The script does the exact, boring
-  part (query, bucket by UTC day, compute deltas, rank movers). Claude does the
-  judgement part (classify topics, prioritize, narrate).
-- **`/loop`- and cron-friendly.** Each has a `--fail-exit` flag so a scheduler can
-  go red only when something actually needs attention.
+- **Read-only.** The skills only ever read: SOQL `SELECT`s on Salesforce, searches
+  and batch reads on HubSpot. Nothing is written back to your org.
+- **MCP first.** Skills marked **MCP** in the tables below have Claude query your CRM
+  through the vendor's own hosted MCP server. The rest run a script.
+- **The CRM does the math where it can.** MCP skills ask for totals instead of
+  records, and Claude does the judgement part (classify topics, prioritize, narrate).
+- **A script for unattended runs.** Every skill also has a standard-library Python
+  script, nothing to install, for cron and CI.
 
 ## Requirements
 
-- Python 3.8+ (standard library only).
-- **Salesforce skills:** the [`sf` CLI](https://developer.salesforce.com/tools/salesforcecli)
+- **MCP skills:** a connected Salesforce or HubSpot MCP server, see
+  [MCP setup](docs/mcp-setup.md). No Python, CLI or token needed.
+- **Scripts:** Python 3.8+ (standard library only), plus the credentials below.
+- **Salesforce scripts:** the [`sf` CLI](https://developer.salesforce.com/tools/salesforcecli)
   authenticated to your org, *or* `SF_ACCESS_TOKEN` + `SF_INSTANCE_URL` env vars.
-- **HubSpot skills:** a private-app token in `HUBSPOT_ACCESS_TOKEN`.
+- **HubSpot scripts:** a private-app token in `HUBSPOT_ACCESS_TOKEN`.
 
 ## Setup
 
-### MCP servers (pilot)
+### MCP servers
 
-Two skills now read your CRM through the vendors' hosted MCP servers, with no
-token or CLI needed for interactive use:
-[salesforce-pipeline-snapshot](salesforce-pipeline-snapshot) and
-[hubspot-ticket-trends](hubspot-ticket-trends). Follow the
-[MCP setup guide](docs/mcp-setup.md).
+13 Salesforce skills and one HubSpot skill, marked **MCP** below, read your CRM
+through the vendors' hosted MCP servers. Connect each server once with the
+[MCP setup guide](docs/mcp-setup.md), then ask Claude your question.
 
-The rest, and any scheduled run, use the script setup below.
+The other skills, and any cron or CI run, use the script setup below.
 
 ### Salesforce
 
@@ -75,14 +75,14 @@ skill name (`salesforce-*`, `hubspot-*`).
 
 | Skill | What it does |
 |---|---|
-| [salesforce-deal-risk-radar](salesforce-deal-risk-radar) | Ranks open opps at risk of slipping — gone quiet, close date pushed 2+ times, stuck past the org's median time in stage, past due, shrinking amount — with reasons, grouped by owner. |
-| [salesforce-forecast-call-prep](salesforce-forecast-call-prep) | Week-over-week forecast prep — Closed/Commit/Best Case/Pipeline now vs N days ago, moves in and out of Commit, slips, new deals, per-owner rollup with optional quota attainment. |
-| [salesforce-account-brief](salesforce-account-brief) | One-page pre-meeting brief — account snapshot, key contacts, open and recently closed opps, open cases, recent activity, and Gong calls if installed. |
-| [salesforce-renewal-watch](salesforce-renewal-watch) | Renewals in the next 90 days (renewal opps and/or Contract end dates) ranked by risk — cases/escalations, case trend, account silence, stage lag, downsell. |
-| [salesforce-rep-scorecard](salesforce-rep-scorecard) | Per-rep manager scorecard vs prior period — activity, pipeline created, won, win rate, cycle, deal size, stale opps; flags below-median and zero-activity reps. |
+| [salesforce-deal-risk-radar](salesforce-deal-risk-radar) | **MCP.** Ranks open opps at risk of slipping — gone quiet, close date pushed 2+ times, stuck past the org's median time in stage, past due, shrinking amount — with reasons, grouped by owner. |
+| [salesforce-forecast-call-prep](salesforce-forecast-call-prep) | **MCP.** Week-over-week forecast prep — Closed/Commit/Best Case/Pipeline now vs N days ago, moves in and out of Commit, slips, new deals, per-owner rollup with optional quota attainment. |
+| [salesforce-account-brief](salesforce-account-brief) | **MCP.** One-page pre-meeting brief — account snapshot, key contacts, open and recently closed opps, open cases, recent activity, and Gong calls if installed. |
+| [salesforce-renewal-watch](salesforce-renewal-watch) | **MCP.** Renewals in the next 90 days (renewal opps and/or Contract end dates) ranked by risk — cases/escalations, case trend, account silence, stage lag, downsell. |
+| [salesforce-rep-scorecard](salesforce-rep-scorecard) | **MCP.** Per-rep manager scorecard vs prior period — activity, pipeline created, won, win rate, cycle, deal size, stale opps; flags below-median and zero-activity reps. |
 | [salesforce-pipeline-snapshot](salesforce-pipeline-snapshot) | **MCP.** Point-in-time open-pipeline dashboard — value/weighted by stage, month, owner, category; coverage vs target. |
-| [salesforce-activity-monitor](salesforce-activity-monitor) | Day-over-day rep activity (Tasks + Events); flags reps who went dark. |
-| [gong-conversation-insights](gong-conversation-insights) | Gong managed-package call insights — volume, talk time, pipeline linkage, themes. |
+| [salesforce-activity-monitor](salesforce-activity-monitor) | **MCP.** Day-over-day rep activity (Tasks + Events); flags reps who went dark. |
+| [gong-conversation-insights](gong-conversation-insights) | **MCP.** Gong managed-package call insights — volume, talk time, pipeline linkage, themes. |
 | [hubspot-deal-movement](hubspot-deal-movement) | Day-over-day deal-pipeline movement from property history — advances, slips, wins, losses. |
 | [hubspot-lost-deal-patterns](hubspot-lost-deal-patterns) | Closed-lost analysis vs prior period — by reason, lost-from stage, owner, amount, age; raw reasons for semantic theme clustering. |
 | [hubspot-activity-monitor](hubspot-activity-monitor) | Day-over-day rep activity (calls/emails/meetings/tasks); flags reps who went dark. |
@@ -91,8 +91,8 @@ skill name (`salesforce-*`, `hubspot-*`).
 
 | Skill | What it does |
 |---|---|
-| [salesforce-campaign-attribution](salesforce-campaign-attribution) | Which campaigns produced pipeline — members and responses, sourced and influenced opps, pipeline and won $, cost per response/opp, ROI; flags spend with zero pipeline. |
-| [salesforce-event-roi](salesforce-event-roi) | Event/webinar/trade-show ROI — registered vs attended, lead conversion, meetings and opps in the follow-up window, plus a list of unworked attendees to hand to sales. |
+| [salesforce-campaign-attribution](salesforce-campaign-attribution) | **MCP.** Which campaigns produced pipeline — members and responses, sourced and influenced opps, pipeline and won $, cost per response/opp, ROI; flags spend with zero pipeline. |
+| [salesforce-event-roi](salesforce-event-roi) | **MCP.** Event/webinar/trade-show ROI — registered vs attended, lead conversion, meetings and opps in the follow-up window, plus a list of unworked attendees to hand to sales. |
 | [hubspot-lead-funnel-leakage](hubspot-lead-funnel-leakage) | Where leads stall — lifecycle-stage entries vs prior period, stage conversion, median time in stage, MQLs past SLA, by source. |
 | [hubspot-form-and-list-health](hubspot-form-and-list-health) | Forms that went silent or dropped, sharp list-size swings vs a saved snapshot, empty active lists, new hard bounces and unsubscribes. |
 | [hubspot-email-performance-digest](hubspot-email-performance-digest) | Weekly marketing-email performance vs the portal's 90-day median — unsub/bounce/spam outliers first, best sends by click rate. |
@@ -117,10 +117,10 @@ These skills are **designed to reduce PHI exposure** — see [PHI handling](#phi
 |---|---|
 | [salesforce-org-limits-monitor](salesforce-org-limits-monitor) | Platform-capacity dashboard from `/limits` — API, storage, async Apex, bulk, email, near-cap banner. |
 | [salesforce-automation-monitor](salesforce-automation-monitor) | Morning health check across Bulk API v2, batch/scheduled Apex, and Platform Events. |
-| [salesforce-data-hygiene](salesforce-data-hygiene) | Read-only CRM data-quality audit across Opportunity / Account / Contact / Lead. |
+| [salesforce-data-hygiene](salesforce-data-hygiene) | **MCP.** Read-only CRM data-quality audit across Opportunity / Account / Contact / Lead. |
 | [hubspot-data-hygiene](hubspot-data-hygiene) | Read-only CRM data-quality audit across Deals / Contacts / Companies. |
-| [salesforce-support-sla-monitor](salesforce-support-sla-monitor) | Open-case SLA/backlog risk — milestone breaches, escalations, aging, unassigned-in-queue, first-response gaps. |
-| [salesforce-case-trends](salesforce-case-trends) | Day-over-day Case volume + semantic topic classification from Descriptions. |
+| [salesforce-support-sla-monitor](salesforce-support-sla-monitor) | **MCP.** Open-case SLA/backlog risk — milestone breaches, escalations, aging, unassigned-in-queue, first-response gaps. |
+| [salesforce-case-trends](salesforce-case-trends) | **MCP.** Day-over-day Case volume + semantic topic classification from Descriptions. |
 | [hubspot-ticket-trends](hubspot-ticket-trends) | **MCP.** Day-over-day Ticket volume + semantic topic classification from subject/content. |
 
 ## PHI handling
@@ -144,7 +144,7 @@ compliance obligations still apply.
 ## Usage
 
 Each skill has a `SKILL.md` that Claude reads to know when and how to run it, plus
-a `scripts/` folder with the entry point. Run one directly:
+a `scripts/` folder with the entry point. To run a script directly:
 
 ```bash
 python3 <skill>/scripts/<entry>.py [flags]
@@ -163,15 +163,15 @@ Pass `--help` to any script for its full flag set.
 
 ## Scheduling
 
-Every skill is built to run unattended on a morning cadence. Wire one into a
-Claude `/loop` in plain English, for example:
+In a session where you're signed in to the MCP server, wire a skill into a Claude
+`/loop` in plain English, for example:
 
-> Every morning at 8am, run salesforce-case-trends against the `snap-prod` org.
-> Give me the day-over-day volume change, then the top trending topics.
+> Every morning at 8am, run salesforce-case-trends. Give me the day-over-day volume
+> change, then the top trending topics.
 
-Or run it from cron/CI with the token env vars set and `--fail-exit` so the job
-goes red only on a real signal. See each skill's `SKILL.md` for a tailored
-scheduling recipe.
+For cron or CI, where nobody is signed in, run the skill's script with the token env
+vars set and `--fail-exit` so the job goes red only on a real signal. Each skill's
+`SKILL.md` has the command.
 
 ## License
 
