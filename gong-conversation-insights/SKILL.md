@@ -49,7 +49,7 @@ scorecards or questions. If two fit, ask.
 |---|---|---|
 | `<title>` | text field named title, subject or name | `Name` |
 | `<when>` | date/time field named start, scheduled, occurred or call | `CreatedDate` |
-| `<duration>` | number field named duration, length or talk | leave out talk time |
+| `<duration>` | number field named duration, length or talk, for the whole call: "Duration (Sec.)", not "Pricing Duration" | leave out talk time |
 | `<opportunity>` | reference to Opportunity | leave out pipeline linkage |
 | `OwnerId` | owner | leave out the per-rep view |
 
@@ -78,9 +78,14 @@ GROUP BY OwnerId, Owner.Name
 **5. Calls tied to an opportunity** - recent day
 
 ```sql
-SELECT COUNT(Id) n FROM <call object>
+SELECT <opportunity>, <opportunity rel>.Name, <opportunity rel>.StageName, COUNT(Id) n
+FROM <call object>
 WHERE <when> >= <day start> AND <when> < <next day start> AND <opportunity> != null
+GROUP BY <opportunity>, <opportunity rel>.Name, <opportunity rel>.StageName
 ```
+
+`<opportunity rel>` is the field name with `__c` changed to `__r`. Tied calls = the sum
+of `n`; the share is that sum over all calls in query 4.
 
 **6. Longest calls** - recent day
 
@@ -122,8 +127,8 @@ For a wider view, repeat query 4 for each of the last 7 or 14 days.
    most customer time.
 2. **Then the themes** - group titles into what customers are raising: pricing,
    onboarding, renewals, competitors, a product. Call out new or rising ones.
-3. **Pipeline linkage** - a low share tied to an opportunity means conversations the CRM
-   can't see. Mention it if it is low.
+3. **Pipeline linkage** - name the deals with the most calls and their stage. A low share
+   tied to an opportunity means conversations the CRM can't see.
 4. Keep a quiet day short: volume, top reps, top themes.
 
 Titles are often just meeting names. If they say little about the topic, say so instead
