@@ -173,6 +173,17 @@ For cron or CI, where nobody is signed in, run the skill's script with the token
 vars set and `--fail-exit` so the job goes red only on a real signal. Each skill's
 `SKILL.md` has the command.
 
+## Tests
+
+Offline, on synthetic data, nothing to install:
+
+```bash
+for t in .shared/test_*.py; do python3 "$t" || break; done
+```
+
+They run every skill, check known results, and block secrets, personal data, CRM
+writes and oversized `SKILL.md` files.
+
 ## License
 
 [MIT](LICENSE)
