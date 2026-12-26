@@ -81,13 +81,30 @@ auto-approve its `manage_*` tools.
   that way.
 - **`salesforce-org-limits-monitor` and `salesforce-automation-monitor`.** They read
   platform usage and job status, which `sobject-reads` doesn't offer.
-- **The other HubSpot skills**, until they're converted.
+- **`hubspot-email-performance-digest`.** HubSpot's MCP tools give email totals for the
+  whole account, but don't document results for each email sent.
+- **`hubspot-form-and-list-health`.** HubSpot's MCP tools don't document any access to
+  forms or form submissions.
+- **Amount changes and close-date pushes in `hubspot-deal-movement`.** They need change
+  history, which HubSpot's MCP server doesn't offer.
+
+## HubSpot stage dates
+
+`hubspot-deal-movement`, `hubspot-lost-deal-patterns` and `hubspot-lead-funnel-leakage`
+read the date each record entered or left a stage. HubSpot needs a Professional or
+Enterprise plan for these, and leaves them **off by default for new pipelines and
+stages**. An admin can turn them on; see HubSpot's guide to
+[stage calculated properties](https://knowledge.hubspot.com/properties/stage-calculated-properties).
 
 ## Keep an eye on call volume
 
 Every query counts against your org's daily API limit. Most Salesforce skills make
 fewer than 30 calls per run. `salesforce-event-roi` can make more, because it checks
 each event separately, and so can any skill on a large org.
+
+HubSpot searches return at most 200 records per page and 10,000 per search, and count
+against your account's API limits too. `hubspot-lead-funnel-leakage` runs the most
+searches, because it counts each lifecycle stage separately.
 
 ## If it doesn't connect
 

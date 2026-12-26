@@ -28,7 +28,7 @@ Every skill follows the same design:
 
 ### MCP servers
 
-13 Salesforce skills and one HubSpot skill, marked **MCP** below, read your CRM
+13 Salesforce skills and seven HubSpot skills, marked **MCP** below, read your CRM
 through the vendors' hosted MCP servers. Connect each server once with the
 [MCP setup guide](docs/mcp-setup.md), then ask Claude your question.
 
@@ -83,9 +83,9 @@ skill name (`salesforce-*`, `hubspot-*`).
 | [salesforce-pipeline-snapshot](salesforce-pipeline-snapshot) | **MCP.** Point-in-time open-pipeline dashboard — value/weighted by stage, month, owner, category; coverage vs target. |
 | [salesforce-activity-monitor](salesforce-activity-monitor) | **MCP.** Day-over-day rep activity (Tasks + Events); flags reps who went dark. |
 | [gong-conversation-insights](gong-conversation-insights) | **MCP.** Gong managed-package call insights — volume, talk time, pipeline linkage, themes. |
-| [hubspot-deal-movement](hubspot-deal-movement) | Day-over-day deal-pipeline movement from property history — advances, slips, wins, losses. |
-| [hubspot-lost-deal-patterns](hubspot-lost-deal-patterns) | Closed-lost analysis vs prior period — by reason, lost-from stage, owner, amount, age; raw reasons for semantic theme clustering. |
-| [hubspot-activity-monitor](hubspot-activity-monitor) | Day-over-day rep activity (calls/emails/meetings/tasks); flags reps who went dark. |
+| [hubspot-deal-movement](hubspot-deal-movement) | **MCP.** Day-over-day deal-stage movement — new, advanced, moved back, won, lost. Its script also covers amount changes and close-date pushes. |
+| [hubspot-lost-deal-patterns](hubspot-lost-deal-patterns) | **MCP.** Closed-lost analysis vs prior period — by reason, lost-from stage, owner, amount, age; raw reasons for semantic theme clustering. |
+| [hubspot-activity-monitor](hubspot-activity-monitor) | **MCP.** Day-over-day rep activity (calls/emails/meetings/tasks); flags reps who went dark. |
 
 ### Marketing — demand gen, marketing ops
 
@@ -93,10 +93,10 @@ skill name (`salesforce-*`, `hubspot-*`).
 |---|---|
 | [salesforce-campaign-attribution](salesforce-campaign-attribution) | **MCP.** Which campaigns produced pipeline — members and responses, sourced and influenced opps, pipeline and won $, cost per response/opp, ROI; flags spend with zero pipeline. |
 | [salesforce-event-roi](salesforce-event-roi) | **MCP.** Event/webinar/trade-show ROI — registered vs attended, lead conversion, meetings and opps in the follow-up window, plus a list of unworked attendees to hand to sales. |
-| [hubspot-lead-funnel-leakage](hubspot-lead-funnel-leakage) | Where leads stall — lifecycle-stage entries vs prior period, stage conversion, median time in stage, MQLs past SLA, by source. |
+| [hubspot-lead-funnel-leakage](hubspot-lead-funnel-leakage) | **MCP.** Where leads stall — lifecycle-stage entries vs prior period, stage conversion, median time in stage, MQLs past SLA, by source. |
 | [hubspot-form-and-list-health](hubspot-form-and-list-health) | Forms that went silent or dropped, sharp list-size swings vs a saved snapshot, empty active lists, new hard bounces and unsubscribes. |
 | [hubspot-email-performance-digest](hubspot-email-performance-digest) | Weekly marketing-email performance vs the portal's 90-day median — unsub/bounce/spam outliers first, best sends by click rate. |
-| [hubspot-icp-fit-audit](hubspot-icp-fit-audit) | New-lead companies vs closed-won customers by industry, size, revenue, country and source — finds off-ICP inflow and which channels bring it. |
+| [hubspot-icp-fit-audit](hubspot-icp-fit-audit) | **MCP.** New-lead companies vs closed-won customers by industry, size, revenue, country and source — finds off-ICP inflow and which channels bring it. |
 
 ### Healthcare & Life Sciences — Health Cloud, med-device / pharma field teams
 
@@ -118,7 +118,7 @@ These skills are **designed to reduce PHI exposure** — see [PHI handling](#phi
 | [salesforce-org-limits-monitor](salesforce-org-limits-monitor) | Platform-capacity dashboard from `/limits` — API, storage, async Apex, bulk, email, near-cap banner. |
 | [salesforce-automation-monitor](salesforce-automation-monitor) | Morning health check across Bulk API v2, batch/scheduled Apex, and Platform Events. |
 | [salesforce-data-hygiene](salesforce-data-hygiene) | **MCP.** Read-only CRM data-quality audit across Opportunity / Account / Contact / Lead. |
-| [hubspot-data-hygiene](hubspot-data-hygiene) | Read-only CRM data-quality audit across Deals / Contacts / Companies. |
+| [hubspot-data-hygiene](hubspot-data-hygiene) | **MCP.** Read-only CRM data-quality audit across Deals / Contacts / Companies. |
 | [salesforce-support-sla-monitor](salesforce-support-sla-monitor) | **MCP.** Open-case SLA/backlog risk — milestone breaches, escalations, aging, unassigned-in-queue, first-response gaps. |
 | [salesforce-case-trends](salesforce-case-trends) | **MCP.** Day-over-day Case volume + semantic topic classification from Descriptions. |
 | [hubspot-ticket-trends](hubspot-ticket-trends) | **MCP.** Day-over-day Ticket volume + semantic topic classification from subject/content. |
