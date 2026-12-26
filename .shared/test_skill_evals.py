@@ -191,6 +191,47 @@ class SkillEvals(unittest.TestCase):
         self.assertIn("**400** vs 200 prior (▲ +100%); 2 deal(s) vs 1 (+100%)", out)
         self.assertIn("1 of 2 lost deal(s) (50%) have no lost reason", out)
 
+    def test_golden_gong(self):
+        # Yesterday 3600s + 1800s + no duration = 1:30 over 3 calls, 1 tied to a deal (33%).
+        # The day before: one 1200s call just after midnight, so 3 vs 1 is +200%.
+        def at(ago, time):
+            return f"{(NOW - dt.timedelta(days=ago)).date()}T{time}:00.000+0000"
+
+        def call(when, length, owner, opp=None):
+            return {"Id": "a00000000000001AAA", "Name": "Demo", "Gong__Started__c": when, "Gong__Pricing__c": 60,
+                    "Gong__Length__c": length, "Gong__Opp__c": opp, "Owner": owner and {"Name": owner}}
+
+        def sf(rows, label):
+            def fake(path):
+                if path.endswith("/describe"):
+                    return {"fields": [{"name": n, "label": lab, "type": t} for n, lab, t in (
+                        ("OwnerId", "Owner ID", "reference"), ("Name", "Name", "string"),
+                        ("Gong__Pricing__c", "Pricing Duration", "double"), ("Gong__Length__c", label, "double"),
+                        ("Gong__Started__c", "Started", "datetime"),
+                        ("Gong__Opp__c", "Primary Opportunity", "reference"))]}
+                if "/query" in path:
+                    since = re.search(r">= ([\dT:-]+)", urllib.parse.unquote(path)).group(1)
+                    return {"done": True, "records": [r for r in rows if r["Gong__Started__c"] >= since]}
+                return fake_sf(path)
+            return fake
+
+        entry = ROOT / "gong-conversation-insights/scripts/gong.py"
+        recent = [call(at(1, "15:00"), 3600, "Rep One", "006000000000001AAA"),
+                  call(at(1, "14:00"), 1800, "Rep Two"), call(at(1, "13:00"), None, None)]
+        out = run(entry, sf=sf(recent + [call(at(2, "00:00"), 1200, "Rep One")], "Duration (Sec.)"))
+        self.assertIn("**▲ +200%** day over day — 3 call(s)", out)
+        self.assertIn("| 3 | 1:30 |", out)
+        self.assertIn("| 1 | 20m |", out)
+        self.assertIn("| Rep One | 1 | 1:00 |", out)
+        self.assertIn("| (unknown) | 1 | 0m |", out)
+        self.assertIn("1/3 recent-day call(s) (33%)", out)
+
+        # Nothing to compare with: a count, not a percentage. The label sets the unit to minutes.
+        out = run(entry, sf=sf([call(at(1, "15:00"), 45, "Rep One")], "Duration (Min.)"))
+        self.assertIn("**1 call(s) on ", out)
+        self.assertNotIn("day over day —", out)
+        self.assertIn("| Rep One | 1 | 45m |", out)
+
 
 if __name__ == "__main__":
     unittest.main()

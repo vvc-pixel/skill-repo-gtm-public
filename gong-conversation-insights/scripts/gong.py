@@ -72,8 +72,10 @@ def map_fields(desc):
     when = pick_field(fields, {"datetime"}, ["start", "scheduled", "occurred", "call", "date"]) \
         or pick_field(fields, {"date"}, ["start", "scheduled", "occurred", "call", "date"])
     when_type = next((f["type"] for f in fields if f["name"] == when), None) if when else None
-    dur = pick_field(fields, {"double", "int", "currency"}, ["duration", "length", "talk"])
-    dur_unit = "min" if (dur and "min" in dur.lower()) else "sec"
+    # Gong also stores time spent on one topic ("Pricing Duration"): not the call's length.
+    dur = pick_field(fields, {"double", "int", "currency"}, ["duration", "length", "talk"],
+                     exclude=("pricing", "topic"))
+    dur_unit = "min" if any(f["name"] == dur and _kw(f, ["min"]) for f in fields) else "sec"
     direction = pick_field(fields, {"string", "picklist"}, ["direction"])
     account = pick_field(fields, {"reference"}, ["account"])
     opp = pick_field(fields, {"reference"}, ["opportunit"])
@@ -171,12 +173,13 @@ def main():
     # --- build and run the query ------------------------------------------ #
     when = fm["when"] or "CreatedDate"
     when_type = fm["when_type"] or "datetime"
-    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
+    # From midnight, so the oldest day is whole and a fair comparison.
+    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)).replace(
+        hour=0, minute=0, second=0, microsecond=0)
     lit = (cutoff.strftime("%Y-%m-%d") if when_type == "date" else sf.soql_lit(cutoff))
 
     sel = ["Id"]
-    for key in ("title", "when", "dur", "direction", "account", "opp"):
-        f = fm[key]
+    for f in (fm["title"], when, fm["dur"], fm["direction"], fm["account"], fm["opp"]):
         if f and f not in sel:
             sel.append(f)
     if fm["owner"]:
@@ -195,7 +198,6 @@ def main():
     recent = by_day.get(days[0], []) if days else []
     prior = by_day.get(days[1], []) if len(days) > 1 else []
     rn, pn = len(recent), len(prior)
-    delta_pct = ((rn - pn) / pn * 100.0) if pn else (100.0 if rn else 0.0)
     arrow = "▲" if rn > pn else ("▼" if rn < pn else "▬")
     now = dt.datetime.now(dt.timezone.utc)
 
@@ -210,10 +212,11 @@ def main():
     L.append(f"_Call object: `{call_obj}` · {len(calls)} call(s) · "
              f"date field `{when}`, title `{fm['title'] or '—'}`, "
              f"duration `{fm['dur'] or '—'}` ({fm['dur_unit']})_")
-    if days:
-        prior_lbl = days[1] if len(days) > 1 else "—"
-        L.append(f"\n**{arrow} {delta_pct:+.0f}%** day over day — {rn} call(s) on {days[0]} "
-                 f"vs {pn} on {prior_lbl}.")
+    if pn:
+        L.append(f"\n**{arrow} {(rn - pn) / pn * 100.0:+.0f}%** day over day — {rn} call(s) on {days[0]} "
+                 f"vs {pn} on {days[1]}.")
+    elif days:
+        L.append(f"\n**{rn} call(s) on {days[0]}**, no earlier day with calls in the window to compare.")
     else:
         L.append("\n**No calls in window.**")
     L.append("")
