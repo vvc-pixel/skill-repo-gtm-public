@@ -232,6 +232,53 @@ class SkillEvals(unittest.TestCase):
         self.assertNotIn("day over day —", out)
         self.assertIn("| Rep One | 1 | 45m |", out)
 
+    def test_golden_hubspot_activity(self):
+        # Yesterday 2 (Rep One), the day before 4: one at midnight, two by Rep Two, one with no owner.
+        # 2 vs 4 is -50%. Rep Two went dark; the ownerless task is not a rep, so it did not.
+        def at(ago, time):
+            return f"{(NOW - dt.timedelta(days=ago)).date()}T{time}:00.000Z"
+
+        recent = [("calls", at(1, "15:00"), "1"), ("emails", at(1, "14:00"), "1")]
+        prior = [("calls", at(2, "00:00"), "1"), ("meetings", at(2, "10:00"), "2"),
+                 ("meetings", at(2, "11:00"), "2"), ("tasks", at(2, "12:00"), None)]
+
+        def hs(rows):
+            def fake(self_, method, path, body=None, **kw):
+                if "/owners" in path:
+                    return {"results": [{"id": "1", "firstName": "Rep", "lastName": "One"},
+                                        {"id": "2", "firstName": "Rep", "lastName": "Two"}]}
+                if path.endswith("/search"):
+                    f = body["filterGroups"][0]["filters"][0]
+                    self.assertEqual(f["propertyName"], "hs_createdate")
+                    since = dt.datetime.fromtimestamp(int(f["value"]) / 1000, dt.timezone.utc)
+                    return {"results": [{"id": "1", "properties": {"hs_createdate": when, "hubspot_owner_id": owner}}
+                                        for kind, when, owner in rows
+                                        if f"/{kind}/" in path and when >= f"{since:%Y-%m-%dT%H:%M:%S}"]}
+                return fake_hs(self_, method, path, body, **kw)
+            return fake
+
+        entry = ROOT / "hubspot-activity-monitor/scripts/engagements.py"
+        out = run(entry, hs=hs(recent + prior))
+        self.assertIn("1 rep(s) went dark, team volume -50% (drop)", out)
+        self.assertIn("**▼ -50%** day over day — 2 engagement(s)", out)
+        self.assertIn("| Rep Two ⚠️ | 0 | 2 | -2 |", out)
+        self.assertIn("| (unassigned) | 0 | 1 | -1 |", out)
+        self.assertIn("| Rep One | 2 | 1 | +1 |", out)
+        self.assertIn("| meeting | 0 | 2 | -2 |", out)
+
+        # Nothing to compare with: a count, not a percentage.
+        out = run(entry, hs=hs(recent))
+        self.assertIn("**2 engagement(s) on ", out)
+        self.assertNotIn("day over day —", out)
+
+        # Every search refused: an error, never "all clear".
+        def refused(self_, method, path, body=None, **kw):
+            if path.endswith("/search"):
+                raise RuntimeError("HTTP 403")
+            return fake_hs(self_, method, path, body, **kw)
+        with self.assertRaisesRegex(SystemExit, "no activity could be read"):
+            run(entry, hs=refused)
+
 
 if __name__ == "__main__":
     unittest.main()

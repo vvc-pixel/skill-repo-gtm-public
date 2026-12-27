@@ -42,11 +42,12 @@ Don't fall back to another tool or invent numbers.
 
 1. **Set the two days.** Recent = the last complete UTC day; prior = the day before.
    Today is left out because a part-day always looks like a drop. **Skip weekends:** on
-   a Monday, compare Friday with Thursday. Keep the weekend if the team works it.
+   a Monday, compare Friday with Thursday; on a Tuesday, Monday with Friday. Keep
+   the weekend if the team works it.
 2. **Count each kind on each day** (8 searches). For calls, emails, meetings and tasks,
-   filter `createdate` >= that day's start **and** < the next day's start. Add notes
+   filter `hs_createdate` >= that day's start **and** < the next day's start. Add notes
    only if asked.
-3. **Split by rep.** Read `hubspot_owner_id` and `createdate` for every record in step 2.
+3. **Split by rep.** Read `hubspot_owner_id` and `hs_createdate` for every record in step 2.
    If a day has more than about 1,000 records, call `tool_guidance` for
    `query_crm_data` and get counts per owner instead.
 4. **Name the reps** with `search_owners`, by owner ID. Show the raw ID if there is no
@@ -56,7 +57,7 @@ Don't fall back to another tool or invent numbers.
    bodies or call notes.
 
 For a wider view, count each of the last 7 or 14 days and show a line per day. If the
-user wants activity by when it happened, use `hs_timestamp` instead of `createdate`.
+user wants activity by when it happened, use `hs_timestamp` instead of `hs_createdate`.
 
 ## Work out
 
