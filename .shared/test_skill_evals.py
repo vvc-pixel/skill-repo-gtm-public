@@ -279,6 +279,66 @@ class SkillEvals(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "no activity could be read"):
             run(entry, hs=refused)
 
+    def test_golden_hubspot_data_hygiene(self):
+        # Deal 1 closes today, so it is not past due. Deal 2 is past due, has no amount and was last
+        # touched 40 days ago. Deal 3 has no activity and no owner. Deal 4 is closed, so it never counts.
+        # Contact 2 has only a mobile number, so it lacks an email but can still be reached.
+        today = f"{NOW.date()}T00:00:00.000Z"
+        data = {"deals": [
+            {"dealname": "Deal 1", "hs_is_closed": "false", "closedate": today, "amount": "0",
+             "notes_last_updated": hs_date(1), "hubspot_owner_id": "1"},
+            {"dealname": "Deal 2", "hs_is_closed": "false", "closedate": hs_date(1),
+             "notes_last_updated": hs_date(40), "hubspot_owner_id": "1"},
+            {"dealname": "Deal 3", "hs_is_closed": "false", "closedate": hs_date(-9), "amount": "50"},
+            {"dealname": "Deal 4", "hs_is_closed": "true", "closedate": hs_date(90)}],
+            "contacts": [{"firstname": "Ann", "hubspot_owner_id": "1"},
+                         {"firstname": "Bob", "mobilephone": "555-0100", "hubspot_owner_id": "1"}],
+            "companies": [{"name": "Acme", "domain": "example.com", "industry": "RETAIL", "hubspot_owner_id": "1"}]}
+
+        def match(row, f):
+            have = row.get(f["propertyName"])
+            if f["operator"] == "NOT_HAS_PROPERTY":
+                return have is None
+            if f["operator"] == "EQ":
+                return have == f["value"]
+            self.assertEqual(f["operator"], "LT")
+            limit = dt.datetime.fromtimestamp(int(f["value"]) / 1000, dt.timezone.utc)
+            return have is not None and have < f"{limit:%Y-%m-%dT%H:%M:%S}.000Z"
+
+        def hs(broken=()):
+            def fake(self_, method, path, body=None, **kw):
+                if not path.endswith("/search"):
+                    return fake_hs(self_, method, path, body, **kw)
+                kind = path.split("/")[-2]
+                if kind in broken:
+                    raise RuntimeError("HTTP 403")
+                hits = [{"id": str(i), "properties": r} for i, r in enumerate(data[kind], 1)
+                        if any(all(match(r, f) for f in g["filters"]) for g in body["filterGroups"])]
+                return {"total": len(hits), "results": hits[:body["limit"]]}
+            return fake
+
+        entry = ROOT / "hubspot-data-hygiene/scripts/hygiene.py"
+        out = run(entry, hs=hs())
+        for line in ("Open deals with a past close date — 1**", "Open deals missing Amount — 1**",
+                     "Open deals with no logged activity in 30d — 2**", "Open deals with no owner — 1**",
+                     "Contacts missing Email — 2**", "no Phone (uncontactable) — 1**",
+                     "**⚠️  Needs attention** — 6 check(s) with offenders."):
+            self.assertIn(line, out)
+        self.assertNotIn("Deal 4", out)
+        self.assertIn("## Companies\n\n_Clean", out)
+
+        # An area that can't be read is never "all clear", and --fail-exit reports it.
+        args = ["--areas", "contacts,companies"]
+        data["contacts"] = []
+        self.assertIn("All clear", run(entry, args, hs=hs()))
+        out = run(entry, args, hs=hs(["contacts"]))
+        self.assertIn("**⚠️  Incomplete** — 0 check(s) with offenders · not checked: Contacts.", out)
+        with self.assertRaises(SystemExit) as e:
+            run(entry, args + ["--fail-exit"], hs=hs(["contacts"]))
+        self.assertEqual(e.exception.code, 2)
+        with self.assertRaisesRegex(SystemExit, "nothing could be checked"):
+            run(entry, args, hs=hs(["contacts", "companies"]))
+
 
 if __name__ == "__main__":
     unittest.main()

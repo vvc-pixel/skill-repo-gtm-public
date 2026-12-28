@@ -1,6 +1,6 @@
 ---
 name: hubspot-data-hygiene
-description: Read-only HubSpot data-quality audit across Deals, Contacts and Companies, read through HubSpot's hosted MCP server. Counts open deals with a past close date, missing amount, no recent sales activity or no owner; contacts missing email, uncontactable or unowned; and companies missing domain, industry or owner - each with a few sample records, worst first. Use whenever the user wants to audit HubSpot data quality, find dirty, stale or incomplete records, check pipeline hygiene, find deals past their close date, surface unassigned records, or get a regular data-hygiene report, even if they don't say "skill" or "MCP".
+description: Read-only HubSpot data-quality audit across Deals, Contacts and Companies, read through HubSpot's hosted MCP server. Counts open deals with a past close date, missing amount, no recent activity or no owner; contacts missing email, uncontactable or unowned; and companies missing domain, industry or owner - each with a few sample records, worst first. Use whenever the user wants to audit HubSpot data quality, find dirty, stale or incomplete records, check pipeline hygiene, find deals past their close date, surface unassigned records, or get a regular data-hygiene report, even if they don't say "skill" or "MCP".
 ---
 
 # HubSpot Data Hygiene (read-only CRM audit)
@@ -46,10 +46,10 @@ Run one search per row with a page size of 5. That gives both the total and the 
 |---|---|---|---|
 | Deals | Past close date | open **and** `closedate` < today's start | 🔴 high |
 | | Missing amount | open **and** `amount` empty | 🟠 med |
-| | No sales activity in 30 days | open **and** (`hs_last_sales_activity_timestamp` older than 30 days **or** empty) | 🟠 med |
+| | No logged activity in 30 days | open **and** (`notes_last_updated` older than 30 days **or** empty) | 🟠 med |
 | | No owner | open **and** `hubspot_owner_id` empty | 🟠 med |
 | Contacts | Missing email | `email` empty | 🟠 med |
-| | No email and no phone | `email` empty **and** `phone` empty | 🟠 med |
+| | No email and no phone | `email`, `phone` **and** `mobilephone` all empty | 🟠 med |
 | | No owner | `hubspot_owner_id` empty | 🟡 low |
 | Companies | Missing domain | `domain` empty | 🟠 med |
 | | No owner | `hubspot_owner_id` empty | 🟡 low |
@@ -97,14 +97,14 @@ export HUBSPOT_ACCESS_TOKEN=pat-...
 python3 scripts/hygiene.py --fail-exit
 ```
 
-It runs the same ten checks, but counts a deal as past due from the current time instead
-of the start of today. `--help` lists every flag.
+It runs the same ten checks, with "today" starting at midnight UTC. `--fail-exit` exits 2
+on past-due deals or if an area couldn't be checked. `--help` lists every flag.
 
 ## Gotchas
 
 - **Counts are limited to what the signed-in user can see.** Run it as someone with full
   view access, or say whose view it is.
-- **"No sales activity" depends on logging.** If the team works deals outside HubSpot,
+- **"No logged activity" depends on logging.** If the team works deals outside HubSpot,
   many will look stale. Raise the 30 days to fit.
 - **Severity is a default.** Missing industry may not matter to this team. Ask once, then
   adjust.

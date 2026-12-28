@@ -17,7 +17,7 @@ Examples:
 import argparse
 import datetime as dt
 
-from hs_common import HS
+from hs_common import HS, to_millis
 
 SEV_RANK = {"high": 0, "med": 1, "low": 2}
 SEV_ICON = {"high": "🔴", "med": "🟠", "low": "🟡"}
@@ -55,23 +55,23 @@ def make_finding(hs, portal, obj, name, sev, filter_groups, label_props, sample)
 
 def check_deals(hs, portal, cfg):
     out, s = [], cfg["samples"]
-    now_ms = str(int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000))
-    stale_ms = str(int((dt.datetime.now(dt.timezone.utc)
-                        - dt.timedelta(days=cfg["stale_days"])).timestamp() * 1000))
+    now = dt.datetime.now(dt.timezone.utc)
+    today_ms = to_millis(now.replace(hour=0, minute=0, second=0, microsecond=0))
+    stale_ms = to_millis(now - dt.timedelta(days=cfg["stale_days"]))
     open_f = {"propertyName": "hs_is_closed", "operator": "EQ", "value": "false"}
     lbl = ["dealname", "dealstage"]
 
     out.append(make_finding(hs, portal, "deals", "Open deals with a past close date", "high",
-               [{"filters": [open_f, {"propertyName": "closedate", "operator": "LT", "value": now_ms}]}],
+               [{"filters": [open_f, {"propertyName": "closedate", "operator": "LT", "value": today_ms}]}],
                lbl, s))
     out.append(make_finding(hs, portal, "deals", "Open deals missing Amount", "med",
                [{"filters": [open_f, {"propertyName": "amount", "operator": "NOT_HAS_PROPERTY"}]}],
                lbl, s))
-    out.append(make_finding(hs, portal, "deals", f"Open deals with no sales activity in {cfg['stale_days']}d",
+    out.append(make_finding(hs, portal, "deals", f"Open deals with no logged activity in {cfg['stale_days']}d",
                "med",
-               [{"filters": [open_f, {"propertyName": "hs_last_sales_activity_timestamp",
+               [{"filters": [open_f, {"propertyName": "notes_last_updated",
                                       "operator": "LT", "value": stale_ms}]},
-                {"filters": [open_f, {"propertyName": "hs_last_sales_activity_timestamp",
+                {"filters": [open_f, {"propertyName": "notes_last_updated",
                                       "operator": "NOT_HAS_PROPERTY"}]}], lbl, s))
     out.append(make_finding(hs, portal, "deals", "Open deals with no owner", "med",
                [{"filters": [open_f, {"propertyName": "hubspot_owner_id", "operator": "NOT_HAS_PROPERTY"}]}],
@@ -87,7 +87,8 @@ def check_contacts(hs, portal, cfg):
     out.append(make_finding(hs, portal, "contacts", "Contacts with no Email and no Phone (uncontactable)",
                "med",
                [{"filters": [{"propertyName": "email", "operator": "NOT_HAS_PROPERTY"},
-                             {"propertyName": "phone", "operator": "NOT_HAS_PROPERTY"}]}], lbl, s))
+                             {"propertyName": "phone", "operator": "NOT_HAS_PROPERTY"},
+                             {"propertyName": "mobilephone", "operator": "NOT_HAS_PROPERTY"}]}], lbl, s))
     out.append(make_finding(hs, portal, "contacts", "Contacts with no owner", "low",
                [{"filters": [{"propertyName": "hubspot_owner_id", "operator": "NOT_HAS_PROPERTY"}]}], lbl, s))
     return out
@@ -120,7 +121,8 @@ def main():
     ap.add_argument("--out", metavar="PATH", help="Also write the markdown report to PATH.")
     ap.add_argument("--html", metavar="PATH", help="Also write a dark-themed HTML report.")
     ap.add_argument("--fail-exit", action="store_true",
-                    help="Exit non-zero if any high-severity check has offenders (alert-only schedulers).")
+                    help="Exit non-zero if a high-severity check has offenders or an area couldn't be "
+                         "checked (alert-only schedulers).")
     args = ap.parse_args()
 
     areas = [a.strip().lower() for a in args.areas.split(",") if a.strip()]
@@ -136,14 +138,15 @@ def main():
     label = f"portal {portal}" if portal else "hubspot"
     cfg = {"samples": args.samples, "stale_days": args.stale_days}
 
-    sections, total_issues, total_records, high_hit = [], 0, 0, False
+    sections, failed, total_issues, high_hit = [], [], 0, False
     for a in areas:
         title, fn = AREAS[a]
         L = [f"## {title}"]
         try:
             findings = fn(hs, portal, cfg)
         except Exception as e:
-            L.append(f"\n_Check errored: {str(e).splitlines()[0]}_\n")
+            failed.append(title)
+            L.append(f"\n_Not checked: {str(e).splitlines()[0]}_\n")
             sections.append("\n".join(L))
             continue
         hits = [f for f in findings if f["total"] > 0]
@@ -153,7 +156,6 @@ def main():
         else:
             for f in hits:
                 total_issues += 1
-                total_records += f["total"]
                 if f["severity"] == "high":
                     high_hit = True
                 L.append(f"\n**{SEV_ICON[f['severity']]} {f['name']} — {f['total']:,}**")
@@ -166,12 +168,16 @@ def main():
             L.append("")
         sections.append("\n".join(L))
 
+    if len(failed) == len(areas):
+        raise SystemExit("ERROR: nothing could be checked.\n" + "\n".join(sections))
+
     now = dt.datetime.now(dt.timezone.utc)
-    banner = "⚠️  Needs attention" if total_issues else "✅  All clear"
+    banner = "⚠️  Needs attention" if total_issues else "⚠️  Incomplete" if failed else "✅  All clear"
+    not_checked = f" · not checked: {', '.join(failed)}" if failed else ""
     head = [f"# HubSpot data-hygiene audit — {label}",
             f"_Generated {now:%Y-%m-%d %H:%M UTC} · areas: {', '.join(areas)} · "
             f"stale threshold {args.stale_days}d_\n",
-            f"**{banner}** — {total_issues} check(s) with offenders, {total_records:,} record(s) total.\n"]
+            f"**{banner}** — {total_issues} check(s) with offenders{not_checked}.\n"]
 
     report = "\n".join(head) + "\n" + "\n".join(sections)
     print(report)
@@ -185,7 +191,7 @@ def main():
             "body{background:#0d1117;color:#c9d1d9;font:14px/1.55 ui-monospace,Menlo,monospace;"
             "margin:0;padding:32px;}pre{white-space:pre-wrap;word-break:break-word;}a{color:#58a6ff;}"
             "</style></head><body><pre>" + html.escape(report) + "</pre></body></html>")
-    if args.fail_exit and high_hit:
+    if args.fail_exit and (high_hit or failed):
         raise SystemExit(2)
 
 
