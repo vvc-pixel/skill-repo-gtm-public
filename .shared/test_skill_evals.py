@@ -339,6 +339,64 @@ class SkillEvals(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "nothing could be checked"):
             run(entry, args, hs=hs(["contacts", "companies"]))
 
+    def test_golden_hubspot_deal_movement(self):
+        # Yesterday: 1 advanced, 1 moved back, 1 lost, 1 reopened, 1 to another pipeline, 1 amount cut.
+        # The day before: 1 close-date push, at midnight. Today's win is not a complete day.
+        def at(ago, time="12:00"):
+            return f"{(NOW - dt.timedelta(days=ago)).date()}T{time}:00.000Z"
+
+        def stage(sid, order, prob="0.5"):
+            return {"id": sid, "label": sid.title(), "displayOrder": order,
+                    "metadata": {"probability": prob, "isClosed": str(prob in ("0.0", "1.0")).lower()}}
+
+        pipes = [{"id": "default", "stages": [stage("intro", 0), stage("demo", 1), stage("quote", 2),
+                                              stage("won", 3, "1.0"), stage("lost", 4, "0.0")]},
+                 {"id": "partner", "stages": [stage("signup", 0)]}]
+        # name: (pipeline, amount, owner, property, old, new, changed at)
+        deals = {"Alpha": ("default", "1000", "1", "dealstage", "intro", "demo", at(1)),
+                 "Beta": ("default", "2000", "1", "dealstage", "quote", "intro", at(1)),
+                 "Gamma": ("default", None, None, "dealstage", "demo", "lost", at(1)),
+                 "Delta": ("default", "300", "1", "dealstage", "lost", "demo", at(1)),
+                 "Epsilon": ("partner", "400", "1", "dealstage", "demo", "signup", at(1)),
+                 "Zeta": ("default", "900", "1", "dealstage", "quote", "won", at(0, "00:00")),
+                 "Eta": ("default", "200", "1", "amount", "500", "200", at(1)),
+                 "Theta": ("default", "50", "1", "closedate", "2030-01-31T00:00:00Z",
+                           "2030-02-28T00:00:00Z", at(2, "00:00"))}
+        # Idle deals, so the history read needs more than one call.
+        deals.update({f"Idle {i}": ("default", "1", "1", "amount", "1", "1", at(1)) for i in range(60)})
+
+        def hs(names):
+            def fake(self_, method, path, body=None, **kw):
+                if "/pipelines/" in path:
+                    return {"results": pipes}
+                if path.endswith("/search"):
+                    return {"results": [{"id": n, "properties": {
+                        "dealname": n, "pipeline": deals[n][0], "amount": deals[n][1],
+                        "hubspot_owner_id": deals[n][2], "createdate": at(90)}} for n in names]}
+                if path.endswith("/batch/read"):
+                    self.assertLessEqual(len(body["inputs"]), 50)
+                    return {"results": [{"id": x["id"], "propertiesWithHistory": {deals[x["id"]][3]: [
+                        {"value": deals[x["id"]][5], "timestamp": deals[x["id"]][6]},
+                        {"value": deals[x["id"]][4], "timestamp": at(60)}]}} for x in body["inputs"]]}
+                return fake_hs(self_, method, path, body, **kw)
+            return fake
+
+        entry = ROOT / "hubspot-deal-movement/scripts/deals.py"
+        out = run(entry, hs=hs(sorted(deals, reverse=True)))
+        for line in ("**⚠️  Risk movement** — 1 regressed, 1 lost, 0 pushed out", f"Recent day **{at(1)[:10]}**",
+                     "| ▲ Advanced | 1 | 0 | +1 |", "| ↩ Reopened | 1 | 0 | +1 |",
+                     "| ↔ Moved (no direction) | 1 | 0 | +1 |", "| ⏳ Close pushed out | 0 | 1 | -1 |",
+                     "| Alpha | Intro → Demo | 1,000 | Rep One |", "| Beta | Quote → Intro | Rep One |",
+                     "| Gamma | Demo → Lost | (unassigned) |", "| Eta | 500 → 200 (-300) | Rep One |"):
+            self.assertIn(line, out)
+        self.assertNotIn("Zeta", out)
+
+        # --fail-exit fires on a loss, not on a reopened deal or a pipeline change.
+        with self.assertRaises(SystemExit) as e:
+            run(entry, ["--fail-exit"], hs=hs(["Gamma", "Zeta"]))
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn("No risk movement", run(entry, ["--fail-exit"], hs=hs(["Delta", "Epsilon"])))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -54,13 +54,11 @@ def changes(history, cutoff):
 
 
 def stage_meta(pipelines, pipe_id, stage_id):
-    st = pipelines.get(str(pipe_id), {}).get("stages", {})
-    if stage_id in st:
-        return st[stage_id]
-    for p in pipelines.values():  # fall back across pipelines
-        if stage_id in p["stages"]:
-            return p["stages"][stage_id]
-    return {"label": stage_id, "order": 0, "closed": False, "won": False}
+    for pid in [str(pipe_id), *pipelines]:  # the deal's own pipeline first
+        st = pipelines.get(pid, {}).get("stages", {})
+        if stage_id in st:
+            return {**st[stage_id], "pipe": pid}
+    return {"label": stage_id, "order": 0, "closed": False, "won": False, "pipe": None}
 
 
 def sanitize(s, limit=None):
@@ -77,7 +75,7 @@ def sparkbar(n, mx, width=24):
 def main():
     ap = argparse.ArgumentParser(description="Day-over-day HubSpot deal-pipeline movement.")
     ap.add_argument("--days", type=int, default=2,
-                    help="Lookback window in days (default 2 = true day-over-day; 7/14 add context).")
+                    help="Lookback window in complete UTC days, not counting today (default 2 = true day-over-day; 7/14 add context).")
     ap.add_argument("--pipeline", help="Restrict to a single pipeline id (default all).")
     ap.add_argument("--max-deals", type=int, default=10000,
                     help="Cap deals scanned (HubSpot search hard-caps at 10000).")
@@ -85,7 +83,7 @@ def main():
     ap.add_argument("--out", metavar="PATH", help="Also write the markdown report to PATH.")
     ap.add_argument("--html", metavar="PATH", help="Also write a dark-themed HTML report.")
     ap.add_argument("--fail-exit", action="store_true",
-                    help="Exit non-zero if any risk event (regression/loss/slip) occurred today.")
+                    help="Exit non-zero if any risk event (regression/loss/slip) occurred on the recent day.")
     args = ap.parse_args()
 
     hs = HS.connect()
@@ -93,7 +91,9 @@ def main():
     owners = hs.owners()
     pipelines = hs.pipeline_stages("deals")
 
-    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
+    # Whole UTC days only: a part-finished today would hide yesterday's losses.
+    today = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff = today - dt.timedelta(days=args.days)
     fg = [{"filters": [{"propertyName": "hs_lastmodifieddate", "operator": "GTE",
                         "value": str(int(cutoff.timestamp() * 1000))}]}]
     if args.pipeline:
@@ -131,6 +131,10 @@ def main():
                 kind = "won"
             elif nm["closed"] and not nm["won"]:
                 kind = "lost"
+            elif om["pipe"] is None or om["pipe"] != nm["pipe"]:
+                kind = "moved"  # deleted stage or another pipeline: order can't give a direction
+            elif om["closed"] and not om["won"]:
+                kind = "reopened"
             elif nm["order"] > om["order"]:
                 kind = "advanced"
             elif nm["order"] < om["order"]:
@@ -162,10 +166,10 @@ def main():
                            "detail": f"{od.date()} → {ndd.date()}"})
 
     # Bucket by day.
+    events = [e for e in events if e["day"] < today.date().isoformat()]
     by_day = defaultdict(list)
     for e in events:
-        if e["day"]:
-            by_day[e["day"]].append(e)
+        by_day[e["day"]].append(e)
     days = sorted(by_day, reverse=True)
     recent = by_day.get(days[0], []) if days else []
     prior = by_day.get(days[1], []) if len(days) > 1 else []
@@ -174,13 +178,13 @@ def main():
         c = Counter(e["kind"] for e in bucket)
         return c
     rc, pc = kinds(recent), kinds(prior)
-    risk_today = sum(rc.get(k, 0) for k in RISK)
+    risk_recent = sum(rc.get(k, 0) for k in RISK)
 
     now = dt.datetime.now(dt.timezone.utc)
     L = [f"# HubSpot deal movement — {label}",
-         f"_Window: last {args.days}d (UTC days) · generated {now:%Y-%m-%d %H:%M UTC} · "
+         f"_Window: last {args.days} complete UTC day(s) · generated {now:%Y-%m-%d %H:%M UTC} · "
          f"{len(deals)} deal(s) touched · {len(events)} movement event(s)_\n"]
-    banner = "⚠️  Risk movement today" if risk_today else "✅  No risk movement today"
+    banner = "⚠️  Risk movement" if risk_recent else "✅  No risk movement"
     L.append(f"**{banner}** — {rc.get('regressed',0)} regressed, {rc.get('lost',0)} lost, "
              f"{rc.get('slip',0)} pushed out (recent day).")
     if days:
@@ -195,10 +199,11 @@ def main():
         L.append("## Movement by kind (day-over-day)\n")
         L.append("| Kind | Recent | Prior | Δ |")
         L.append("|---|---:|---:|---:|")
-        order = ["new", "advanced", "won", "regressed", "lost", "slip", "pull_in",
+        order = ["new", "advanced", "won", "regressed", "lost", "reopened", "moved", "slip", "pull_in",
                  "amount_up", "amount_down"]
         pretty = {"new": "🆕 New", "advanced": "▲ Advanced", "won": "🏆 Won",
-                  "regressed": "▼ Regressed", "lost": "✖ Lost", "slip": "⏳ Close pushed out",
+                  "regressed": "▼ Regressed", "lost": "✖ Lost",
+                  "reopened": "↩ Reopened", "moved": "↔ Moved (no direction)", "slip": "⏳ Close pushed out",
                   "pull_in": "⏩ Close pulled in", "amount_up": "＋ Amount up",
                   "amount_down": "－ Amount down"}
         for k in order:
@@ -228,7 +233,8 @@ def main():
     # Risk first, then the good news.
     table("⚠️ Slipped / regressed / lost", {"regressed", "lost", "slip"})
     table("🆕 New deals", {"new"}, cols=("deal", "amount", "owner"))
-    table("▲ Advanced / won", {"advanced", "won"})
+    table("▲ Advanced / won", {"advanced", "won"}, cols=("deal", "detail", "amount", "owner"))
+    table("↩ Reopened / moved", {"reopened", "moved"})
     table("Amount changes", {"amount_up", "amount_down"})
 
     report = "\n".join(L)
@@ -243,7 +249,7 @@ def main():
             "body{background:#0d1117;color:#c9d1d9;font:14px/1.55 ui-monospace,Menlo,monospace;"
             "margin:0;padding:32px;}pre{white-space:pre-wrap;word-break:break-word;}"
             "</style></head><body><pre>" + html.escape(report) + "</pre></body></html>")
-    if args.fail_exit and risk_today:
+    if args.fail_exit and risk_recent:
         raise SystemExit(2)
 
 

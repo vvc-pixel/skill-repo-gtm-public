@@ -133,13 +133,14 @@ class HS:
 
     # -- batch read (incl. property history) -------------------------------- #
     def batch_read(self, object_type, ids, properties=None, properties_with_history=None):
-        """Read up to any number of records by id (chunked at 100), optionally with
-        per-property change history."""
+        """Read up to any number of records by id (chunked at 100, or 50 with
+        history, which lowers HubSpot's limit), optionally with per-property change history."""
         path = f"/crm/v3/objects/{object_type}/batch/read"
         out = []
         ids = list(ids)
-        for i in range(0, len(ids), 100):
-            chunk = ids[i:i + 100]
+        size = 50 if properties_with_history else 100
+        for i in range(0, len(ids), size):
+            chunk = ids[i:i + size]
             body = {"inputs": [{"id": str(x)} for x in chunk]}
             if properties:
                 body["properties"] = properties
