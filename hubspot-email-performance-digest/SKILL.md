@@ -1,6 +1,6 @@
 ---
 name: hubspot-email-performance-digest
-description: Weekly HubSpot marketing-email performance digest for a connected portal. For every marketing email published in the window, computes sent, delivered, open rate, click rate, click-to-open rate (CTOR), bounce rate, unsubscribe rate, and spam reports; compares each send against the portal's trailing-90-day median; flags sends over unsubscribe/bounce thresholds and unsub/bounce/spam outliers first, then the best performers and underperformers by click rate; and rolls results up by campaign and email type under a Needs-attention / All-clear banner. Use whenever the user wants a HubSpot email report, weekly email performance recap, newsletter or campaign email stats, open/click/CTOR benchmarks, which emails had high unsubscribes or bounces or spam complaints, best- and worst-performing sends, or how this week's emails compare to normal — even if they don't say "skill". Auth is a private-app token (HUBSPOT_ACCESS_TOKEN). Also trigger when wiring a weekly email digest into a scheduled /loop or cron run.
+description: Weekly HubSpot marketing-email performance digest for a connected portal. For every marketing email published in the window, computes sent, delivered, open rate, click rate, click-to-open rate (CTOR), bounce rate, unsubscribe rate, and spam reports; compares each send against the portal's trailing-90-day median; flags sends over unsubscribe/bounce thresholds and unsub/bounce/spam outliers first, then the best performers and underperformers by click rate; and rolls results up by campaign and email type under a Needs-attention / Incomplete / All-clear banner. Use whenever the user wants a HubSpot email report, weekly email performance recap, newsletter or campaign email stats, open/click/CTOR benchmarks, which emails had high unsubscribes or bounces or spam complaints, best- and worst-performing sends, or how this week's emails compare to normal — even if they don't say "skill". Auth is a private-app token (HUBSPOT_ACCESS_TOKEN). Also trigger when wiring a weekly email digest into a scheduled /loop or cron run.
 ---
 
 # HubSpot Email Performance Digest (weekly, vs portal median)
@@ -18,8 +18,8 @@ against **this portal's own normal**, not an industry benchmark.
 
 Read-only. Standard library only. Auth is a **private-app token** in
 `HUBSPOT_ACCESS_TOKEN` with the `content` scope (marketing emails; some portals
-label it `marketing-email`). Requires **Marketing Hub** — a 403 degrades to a
-one-line note in the report.
+label it `marketing-email`). Requires **Marketing Hub** — a 403 gives an
+**Incomplete** banner and a one-line note.
 
 ## Default run
 
@@ -54,12 +54,13 @@ fewer than 3 baseline sends, the baseline includes this week and says so.
 4. **Campaign and type roll-ups** for the at-a-glance picture; one line on
    whether the week was above or below the portal's normal.
 5. A quiet week is the banner plus the window-vs-baseline table.
+6. **Incomplete is not all clear**: say what couldn't be read.
 
 ## Flags
 
 - `--days N` — emails published in the last N days (default 7).
 - `--baseline-days N` — trailing window for the median (default 90).
-- `--min-sends N` — ignore sends with fewer delivered for medians/flags (default
+- `--min-sends N` — ignore emails sent to fewer people for medians/flags (default
   100) — a 20-person test send shouldn't trip an unsub alarm.
 - `--outlier-pct P` — how far from the median counts as an outlier (default 50%).
   Bad-metric outliers must also clear a small absolute floor (unsub 0.1%,
@@ -71,8 +72,8 @@ fewer than 3 baseline sends, the baseline includes this week and says so.
   per-email statistics fallback calls (300).
 - `--list-rows N` — rows per detail table (default 25).
 - `--out PATH` / `--html PATH` — also write markdown / a dark-themed HTML file.
-- `--fail-exit` — exit non-zero if any send (≥ `--min-sends` delivered) exceeds
-  `--max-unsub-pct` or `--max-bounce-pct`.
+- `--fail-exit` — exit non-zero if any send (≥ `--min-sends` sent) exceeds
+  `--max-unsub-pct` or `--max-bounce-pct`, or this window's stats couldn't be read.
 
 ## Wiring into a weekly `/loop`
 
@@ -82,7 +83,7 @@ fewer than 3 baseline sends, the baseline includes this week and says so.
 
 Each iteration runs `python3 scripts/email_digest.py`. Set
 `HUBSPOT_ACCESS_TOKEN` in the scheduler env and add `--fail-exit` to go red only
-when a send breaches the unsub/bounce limits.
+when a send breaches the unsub/bounce limits or the stats can't be read.
 
 ## Gotchas
 
@@ -94,6 +95,8 @@ when a send breaches the unsub/bounce limits.
 - **Automated / workflow emails** are published once and send continuously, so
   their stats are cumulative since publish and they only appear when published
   in the window. Use `--types BATCH_EMAIL,AB_EMAIL` for a pure broadcast digest.
+- **Send date** is the later of `publishDate` (the scheduled time) and
+  `publishedAt`. Drafts and emails with nothing sent yet are left out.
 - **A/B tests** appear as separate variant emails.
 - **Stats source**: `/marketing/v3/emails?includeStats=true`; emails returned
   without stats fall back to `/marketing/v3/emails/statistics/list` per email

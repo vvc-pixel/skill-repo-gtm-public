@@ -397,6 +397,65 @@ class SkillEvals(unittest.TestCase):
         self.assertEqual(e.exception.code, 2)
         self.assertIn("No risk movement", run(entry, ["--fail-exit"], hs=hs(["Delta", "Epsilon"])))
 
+    def test_golden_hubspot_email_digest(self):
+        # name: (state, scheduled for, published at, sent, delivered, opens, clicks, bounces, unsubs, spam)
+        emails = {
+            # Baseline: 1,000 sent and 1,000 delivered each; click 1%, 2%, 3%, so the median is 2%.
+            "Base 1": ("PUBLISHED", None, 20, 1000, 1000, 200, 10, 0, 1, 0),
+            "Base 2": ("PUBLISHED", None, 30, 1000, 1000, 200, 20, 0, 1, 0),
+            "Base 3": ("PUBLISHED", None, 40, 1000, 1000, 200, 30, 0, 1, 0),
+            # Sent now with an old scheduled date: this week. Click 40/1000 = 4%, CTOR 40/200 = 20%.
+            "Winner": ("PUBLISHED", 60, 2, 1000, 1000, 200, 40, 0, 1, 0),
+            # Mostly bounced: 160/200 = 80%, though only 40 were delivered. Click 0/40.
+            "Stale list": ("PUBLISHED", None, 3, 200, 40, 0, 0, 160, 0, 0),
+            # Published 10 days ago but scheduled for yesterday: this week. Too small to flag.
+            "Tiny test": ("SCHEDULED", 1, 10, 10, 10, 5, 5, 0, 1, 0),
+            "Unsent draft": ("DRAFT", 1, None, None),
+            "Next week": ("SCHEDULED", -7, 1, None),
+            "Nobody enrolled": ("AUTOMATED", None, 1, 0, 0, 0, 0, 0, 0, 0)}
+        keys = ("sent", "delivered", "open", "click", "bounce", "unsubscribed", "spamreport")
+
+        def hs(rows, error=None):
+            def fake(self_, method, path, body=None, **kw):
+                if path.startswith("/marketing/v3/emails?"):
+                    if error:
+                        raise RuntimeError(error)
+                    return {"results": [{
+                        "id": n, "name": n, "type": "BATCH_EMAIL", "state": r[0],
+                        "publishDate": None if r[1] is None else hs_date(r[1]),
+                        "publishedAt": None if r[2] is None else hs_date(r[2]),
+                        "stats": None if r[3] is None else {"counters": dict(zip(keys, r[3:]))}}
+                        for n, r in rows.items()]}
+                return fake_hs(self_, method, path, body, **kw)
+            return fake
+
+        entry = ROOT / "hubspot-email-performance-digest/scripts/email_digest.py"
+        out = run(entry, hs=hs(emails))
+        # This week: 1,000 + 200 + 10 sent, 1,000 + 40 + 10 delivered, 45 clicks (4.29%), 205 opens (21.95%),
+        # 2 unsubs (0.19%), 160 bounces (13.22%).
+        for line in ("median of 3 send(s) in the prior 83d",
+                     "**⚠️  Needs attention** — 1 send(s) over unsub/bounce thresholds, "
+                     "1 with unsub/bounce/spam well above median · 1 standout(s).",
+                     "3 send(s) · 1,210 sent · 1,050 delivered · click 4.29% (median 2.00%) · "
+                     "CTOR 21.95% · unsub 0.19% · bounce 13.22% · 0 spam report(s).",
+                     "| Stale list | BATCH_EMAIL | 40 | 0.00% | — | 0.00% | 80.00% | 0 | bounce 80.00% > 2.0% |",
+                     "## 🏆 Best performers (click ≥ 50% above median) (1)",
+                     "| Winner | BATCH_EMAIL | 1,000 | 4.00% | 20.0% | 0.10% | 0.00% | 0 |", "| Tiny test ·small |"):
+            self.assertIn(line, out)
+        for text in ("Unsent draft", "Next week", "Nobody enrolled", "no readable stats"):
+            self.assertNotIn(text, out)
+
+        # Stats that can't be read are never "all clear", and --fail-exit reports them.
+        missing = hs({"No stats": ("PUBLISHED", None, 2, None)})
+        for fake in (missing, hs({}, error="HTTP 403")):
+            out = run(entry, hs=fake)
+            self.assertIn("**⚠️  Incomplete**", out)
+            self.assertNotIn("No marketing emails published", out)
+            with self.assertRaises(SystemExit) as e:
+                run(entry, ["--fail-exit"], hs=fake)
+            self.assertEqual(e.exception.code, 2)
+        self.assertIn("All clear", run(entry, ["--fail-exit"], hs=hs({})))
+
 
 if __name__ == "__main__":
     unittest.main()
