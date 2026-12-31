@@ -12,6 +12,7 @@ import io
 import json
 import re
 import sys
+import tempfile
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -21,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 NOW = dt.datetime.now(dt.timezone.utc)
 LEAK = "Zzleak"  # planted in patient-identifying fields; must never be printed
 ENTRY = [p for p in sorted(ROOT.glob("*/scripts/*.py")) if "ArgumentParser(" in p.read_text()]
-ARGS = {"salesforce-account-brief": ["--account", "Account 1"]}
+ARGS = {"salesforce-account-brief": ["--account", "Account 1"],
+        "hubspot-form-and-list-health": ["--no-save"]}  # never touch the real snapshot in ~/.cache
 PREFIX = {"Account": "001", "Contact": "003", "Opportunity": "006", "Lead": "00Q",
           "Case": "500", "Campaign": "701", "User": "005", "Owner": "005", "RecordType": "012"}
 FIELDS = ["Id", "Name", "OwnerId", "AccountId", "ContactId", "CaseNumber", "Status", "Priority",
@@ -455,6 +457,81 @@ class SkillEvals(unittest.TestCase):
                 run(entry, ["--fail-exit"], hs=fake)
             self.assertEqual(e.exception.code, 2)
         self.assertIn("All clear", run(entry, ["--fail-exit"], hs=hs({})))
+
+    def test_golden_hubspot_form_and_list_health(self):
+        # Form: (type, days ago of each submission, newest first).
+        forms = {"Demo popup": ("flow", [8, 9, 10, 13, 20]),        # 0 vs 4: silent
+                 "Newsletter": ("hubspot", [1, 2, 8, 9, 10, 11, 12]),  # 2 vs 5: -60%
+                 "Contact us": ("captured", [1, 3, 5, 8, 9, 10]),   # 3 vs 3: flat
+                 "Low traffic": ("hubspot", [8, 9]),                # 0 vs 2: under --min-prior
+                 "Old promo": ("hubspot", [30])}                    # dormant
+        before = {"Customers": 1000, "Leads": 100, "Refilled": 0, "Tiny": 10, "Steady": 500}
+        after = {"Customers": 600, "Leads": 150, "Refilled": 80, "Tiny": 0, "Steady": 450}
+        # Newest first. Contact 3's reason changed 3 days ago, but it first bounced 40 days ago.
+        history = {"1": [("SPAM", 2)], "2": [("OTHER", 9)], "3": [("SPAM", 3), ("OTHER", 40)],
+                   "4": [("true", 1), ("false", 50)]}
+
+        def hs(sizes):
+            def fake(self_, method, path, body=None, **kw):
+                url = urllib.parse.urlsplit(path)
+                if url.path == "/marketing/v3/forms":
+                    types = urllib.parse.parse_qs(url.query).get("formTypes", ["hubspot"])
+                    return {"results": [{"id": n.replace(" ", "-"), "name": n, "formType": t}
+                                        for n, (t, _) in forms.items() if t in types]}
+                if url.path.startswith("/form-integrations/"):
+                    days = forms[url.path.rsplit("/", 1)[-1].replace("-", " ")][1]
+                    return {"results": [{"submittedAt": int((NOW - dt.timedelta(days=d)).timestamp() * 1000)}
+                                        for d in days]}
+                if path == "/crm/v3/lists/search":
+                    if sizes is None:
+                        raise RuntimeError("HTTP 403")
+                    return {"lists": [{"listId": n, "name": n, "processingType": "DYNAMIC",
+                                       "additionalProperties": {"hs_list_size": str(v)}} for n, v in sizes.items()]}
+                if path == "/crm/v3/objects/contacts/search":
+                    prop = body["filterGroups"][0]["filters"][0]["propertyName"]
+                    ids = ["4"] if prop == "hs_email_optout" else ["1", "2", "3"]
+                    return {"total": len(ids), "results": [{"id": i, "properties": {}} for i in ids]}
+                if path.startswith("/crm/v3/objects/contacts/batch/read"):
+                    prop = body["properties"][0]
+                    return {"results": [{"id": x["id"], "properties": {prop: history[x["id"]][0][0]},
+                                         "propertiesWithHistory": {prop: [
+                                             {"value": v, "timestamp": hs_date(d)} for v, d in history[x["id"]]]}}
+                                        for x in body["inputs"]]}
+                return fake_hs(self_, method, path, body, **kw)
+            return fake
+
+        entry = ROOT / "hubspot-form-and-list-health/scripts/health.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "lists.json"
+            args = ["--state", str(state)]
+            out = run(entry, args + ["--no-save"], hs=hs(before))
+            self.assertIn("none was saved", out)
+            self.assertFalse(state.exists())
+            self.assertIn("this run saved the baseline", run(entry, args, hs=hs(before)))
+            out = run(entry, args, hs=hs(after))
+            # 5 submissions vs 14 is -64%. Lists: 600/1000 is -40%, 150/100 is +50%, and 0 to 80 counts as +100%.
+            for line in ("**⚠️  Needs attention** — 1 form(s) went silent, 1 submission drop(s), "
+                         "1 list(s) shrank, 2 grew sharply, 1 empty active list(s).",
+                         f"| Demo popup | 4 | 0 | {NOW - dt.timedelta(days=8):%Y-%m-%d} |",
+                         "| Newsletter | 2 | 5 | -60% |",
+                         "5 form(s) · 5 recent vs 14 prior, -64%",
+                         "_Dormant (zero in both windows): 1 — Old promo_",
+                         "| Customers | DYNAMIC | 1,000 | 600 | -40% |",
+                         "| Leads | DYNAMIC | 100 | 150 | +50% |",
+                         "| Refilled | DYNAMIC | 0 | 80 | +100% |",
+                         "- Tiny (id Tiny)",
+                         "| Hard bounced | 1 | 1 | +0 | 3 |",
+                         "| Unsubscribed (opted out of all email) | 1 | 0 | +1 | 1 |",
+                         "_Hard-bounce reasons (recent): SPAM 1_"):
+                self.assertIn(line, out)
+
+            # A check that can't run is never "all clear", and --fail-exit reports it.
+            only = args + ["--areas", "lists"]
+            self.assertIn("**⚠️  Incomplete**", run(entry, only, hs=hs(None)))
+            with self.assertRaises(SystemExit) as e:
+                run(entry, only + ["--fail-exit"], hs=hs(None))
+            self.assertEqual(e.exception.code, 2)
+            self.assertIn("All clear", run(entry, only + ["--fail-exit"], hs=hs({"Steady": 450})))
 
 
 if __name__ == "__main__":
