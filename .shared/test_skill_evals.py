@@ -252,6 +252,9 @@ class SkillEvals(unittest.TestCase):
                 if path.endswith("/search"):
                     f = body["filterGroups"][0]["filters"][0]
                     self.assertEqual(f["propertyName"], "hs_createdate")
+                    until = body["filterGroups"][0]["filters"][1]  # a task due next week is not recent activity
+                    self.assertEqual((until["propertyName"], until["operator"]), ("hs_createdate", "LTE"))
+                    self.assertLess(abs(int(until["value"]) / 1000 - dt.datetime.now().timestamp()), 60)
                     since = dt.datetime.fromtimestamp(int(f["value"]) / 1000, dt.timezone.utc)
                     return {"results": [{"id": "1", "properties": {"hs_createdate": when, "hubspot_owner_id": owner}}
                                         for kind, when, owner in rows
@@ -267,6 +270,29 @@ class SkillEvals(unittest.TestCase):
         self.assertIn("| (unassigned) | 0 | 1 | -1 |", out)
         self.assertIn("| Rep One | 2 | 1 | +1 |", out)
         self.assertIn("| meeting | 0 | 2 | -2 |", out)
+
+        # Rep Two's only recent record is a customer's reply, so Rep Two is still dark and the count stays 2.
+        def with_reply(self_, method, path, body=None, **kw):
+            res = hs(recent + prior)(self_, method, path, body, **kw)
+            if path.endswith("/emails/search"):
+                self.assertIn("hs_email_direction", body["properties"])
+                res["results"].append({"id": "9", "properties": {
+                    "hs_createdate": at(1, "16:00"), "hubspot_owner_id": "2", "hs_email_direction": "INCOMING_EMAIL"}})
+            return res
+        out = run(entry, hs=with_reply)
+        self.assertIn("| Rep Two ⚠️ | 0 | 2 | -2 |", out)
+        self.assertIn("**▼ -50%** day over day — 2 engagement(s)", out)
+
+        # Meetings refused: 2 calls and emails vs 1 call and 1 task is flat, but nobody can be cleared or called dark.
+        def no_meetings(self_, method, path, body=None, **kw):
+            if "/meetings/" in path:
+                raise RuntimeError("HTTP 403")
+            return hs(recent + prior)(self_, method, path, body, **kw)
+        out = run(entry, hs=no_meetings)
+        self.assertIn("Incomplete** — went-dark check skipped.", out)
+        self.assertNotIn("All clear", out)
+        with self.assertRaises(SystemExit):
+            run(entry, ["--fail-exit"], hs=no_meetings)
 
         # Nothing to compare with: a count, not a percentage.
         out = run(entry, hs=hs(recent))
