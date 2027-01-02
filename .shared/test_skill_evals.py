@@ -355,6 +355,14 @@ class SkillEvals(unittest.TestCase):
         self.assertNotIn("Deal 4", out)
         self.assertIn("## Companies\n\n_Clean", out)
 
+        # An unowned contact is listed by name, or by record ID when it has none, never by email address.
+        data["contacts"] = [{"firstname": "Cy", "email": "cy@example.com"}, {"email": "dee@example.com"}]
+        out = run(entry, ["--areas", "contacts"], hs=hs())
+        self.assertIn("Contacts with no owner — 2**", out)
+        self.assertIn("- [Cy](https://app.hubspot.com/contacts/1/record/0-1/1)", out)
+        self.assertIn("- [2](https://app.hubspot.com/contacts/1/record/0-1/2)", out)
+        self.assertNotIn("@example.com", out)
+
         # An area that can't be read is never "all clear", and --fail-exit reports it.
         args = ["--areas", "contacts,companies"]
         data["contacts"] = []

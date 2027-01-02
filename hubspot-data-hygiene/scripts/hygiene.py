@@ -81,7 +81,7 @@ def check_deals(hs, portal, cfg):
 
 def check_contacts(hs, portal, cfg):
     out, s = [], cfg["samples"]
-    lbl = ["email", "firstname", "lastname"]
+    lbl = ["firstname", "lastname"]  # no email: reports get shared, and the record link identifies them
     out.append(make_finding(hs, portal, "contacts", "Contacts missing Email", "med",
                [{"filters": [{"propertyName": "email", "operator": "NOT_HAS_PROPERTY"}]}], lbl, s))
     out.append(make_finding(hs, portal, "contacts", "Contacts with no Email and no Phone (uncontactable)",
