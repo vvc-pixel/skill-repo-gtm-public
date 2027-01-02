@@ -28,7 +28,7 @@ from hs_common import HS, day_key, owner_name
 # kind -> (object api, subject/title property, extra properties)
 KINDS = {
     "call": ("calls", "hs_call_title", ["hs_call_duration"]),
-    "email": ("emails", "hs_email_subject", []),
+    "email": ("emails", "hs_email_subject", ["hs_email_direction"]),
     "meeting": ("meetings", "hs_meeting_title", []),
     "task": ("tasks", "hs_task_subject", []),
     "note": ("notes", None, []),
@@ -60,7 +60,7 @@ def main():
     ap = argparse.ArgumentParser(description="Day-over-day HubSpot rep-activity monitor.")
     ap.add_argument("--days", type=int, default=2,
                     help="Lookback window in days (default 2 = true day-over-day; 7/14 add context).")
-    ap.add_argument("--date-field", default="createdate", choices=["createdate", "hs_timestamp"],
+    ap.add_argument("--date-field", default="hs_createdate", choices=["hs_createdate", "hs_timestamp"],
                     help="Bucket by record creation (default = when logged) or hs_timestamp (activity time).")
     ap.add_argument("--kinds", default="call,email,meeting,task",
                     help="Engagement kinds: call,email,meeting,task,note (default all but note).")
@@ -75,7 +75,7 @@ def main():
     ap.add_argument("--out", metavar="PATH", help="Also write the markdown report to PATH.")
     ap.add_argument("--html", metavar="PATH", help="Also write a dark-themed HTML report.")
     ap.add_argument("--fail-exit", action="store_true",
-                    help="Exit non-zero if anyone went dark or volume dropped (alert-only schedulers).")
+                    help="Exit non-zero if anyone went dark, volume dropped or a kind could not be read.")
     args = ap.parse_args()
 
     hs = HS.connect()
@@ -83,24 +83,32 @@ def main():
     owners = hs.owners()
     df = args.date_field
     kinds = [k.strip().lower() for k in args.kinds.split(",") if k.strip() and k.strip() in KINDS]
-    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
+    # From midnight, so the oldest day is whole and a fair comparison.
+    now = dt.datetime.now(dt.timezone.utc)
+    cutoff = (now - dt.timedelta(days=args.days)).replace(hour=0, minute=0, second=0, microsecond=0)
     millis = str(int(cutoff.timestamp() * 1000))
+    now_millis = str(int(now.timestamp() * 1000))  # hs_timestamp can be in the future (task due dates)
 
     records, notes = [], []
     for k in kinds:
         obj, subj_prop, extra = KINDS[k]
         props = [df, "hubspot_owner_id"] + ([subj_prop] if subj_prop else []) + extra
         try:
-            fg = [{"filters": [{"propertyName": df, "operator": "GTE", "value": millis}]}]
+            fg = [{"filters": [{"propertyName": df, "operator": "GTE", "value": millis},
+                               {"propertyName": df, "operator": "LTE", "value": now_millis}]}]
             res = hs.search(obj, filter_groups=fg, properties=props,
                             sorts=[{"propertyName": df, "direction": "DESCENDING"}])
         except Exception as e:
             notes.append(f"{k}: not readable ({str(e).splitlines()[0]})")
             continue
         for r in res:
+            if r.get("properties", {}).get("hs_email_direction") == "INCOMING_EMAIL":
+                continue  # a customer's reply is not rep activity
             r["_kind"] = k
             r["_subject_prop"] = subj_prop
             records.append(r)
+    if len(notes) == len(kinds):  # nothing was read: never report that as "all clear"
+        raise SystemExit("ERROR: no activity could be read. " + ("; ".join(notes) or "No valid --kinds."))
 
     by_day = defaultdict(list)
     for r in records:
@@ -111,7 +119,7 @@ def main():
     recent = by_day.get(days[0], []) if days else []
     prior = by_day.get(days[1], []) if len(days) > 1 else []
     rn, pn = len(recent), len(prior)
-    delta_pct = ((rn - pn) / pn * 100.0) if pn else (100.0 if rn else 0.0)
+    delta_pct = ((rn - pn) / pn * 100.0) if pn else 0.0
     dropped = pn > 0 and delta_pct <= -args.drop_pct
 
     def by_owner(bucket):
@@ -120,24 +128,26 @@ def main():
             c[owner_name(owners, r.get("properties", {}).get("hubspot_owner_id"))] += 1
         return c
     rec_owner, pri_owner = by_owner(recent), by_owner(prior)
-    went_dark = sorted(
+    # With a kind missing, a rep who looks dark may have been busy there.
+    went_dark = [] if notes else sorted(
         [(o, pri_owner[o]) for o in pri_owner
-         if pri_owner[o] >= args.dark_threshold and rec_owner.get(o, 0) == 0],
+         if o != owner_name(owners, None)  # "(unassigned)" is not a rep
+         and pri_owner[o] >= args.dark_threshold and rec_owner.get(o, 0) == 0],
         key=lambda x: x[1], reverse=True)
     needs = len(went_dark) + (1 if dropped else 0)
     arrow = "▲" if rn > pn else ("▼" if rn < pn else "▬")
-    now = dt.datetime.now(dt.timezone.utc)
 
     L = [f"# HubSpot rep-activity day-over-day — {label}",
          f"_Window: last {args.days}d by {df} (UTC days) · generated {now:%Y-%m-%d %H:%M UTC} · "
          f"{len(records)} engagement(s) · kinds: {', '.join(kinds)}_\n"]
-    banner = "⚠️  Needs attention" if needs else "✅  All clear"
-    L.append(f"**{banner}** — {len(went_dark)} rep(s) went dark"
+    banner = "⚠️  Needs attention" if needs else "⚠️  Incomplete" if notes else "✅  All clear"
+    L.append(f"**{banner}** — " + ("went-dark check skipped" if notes else f"{len(went_dark)} rep(s) went dark")
              + (f", team volume {delta_pct:+.0f}% (drop)" if dropped else "") + ".")
-    if days:
-        prior_lbl = days[1] if len(days) > 1 else "—"
+    if pn:
         L.append(f"**{arrow} {delta_pct:+.0f}%** day over day — {rn} engagement(s) on {days[0]} "
-                 f"vs {pn} on {prior_lbl}.")
+                 f"vs {pn} on {days[1]}.")
+    elif days:
+        L.append(f"**{rn} engagement(s) on {days[0]}**, no earlier day with activity in the window to compare.")
     else:
         L.append("**No activity in window.**")
     for n in notes:
@@ -170,7 +180,7 @@ def main():
                  rec_owner.get(o, 0) - pri_owner.get(o, 0)) for o in set(rec_owner) | set(pri_owner)]
         rows.sort(key=lambda x: (x[3], -x[1]))
         for o, r, p, d in rows[: args.top_reps]:
-            flag = " ⚠️" if (p >= args.dark_threshold and r == 0) else ""
+            flag = " ⚠️" if (o, p) in went_dark else ""
             L.append(f"| {sanitize(o)}{flag} | {r} | {p} | {d:+d} |")
         if len(rows) > args.top_reps:
             L.append(f"\n_+{len(rows) - args.top_reps} more rep(s) (raise --top-reps)._")
@@ -220,7 +230,7 @@ def main():
             "body{background:#0d1117;color:#c9d1d9;font:14px/1.55 ui-monospace,Menlo,monospace;"
             "margin:0;padding:32px;}pre{white-space:pre-wrap;word-break:break-word;}"
             "</style></head><body><pre>" + html.escape(report) + "</pre></body></html>")
-    if args.fail_exit and needs:
+    if args.fail_exit and (needs or notes):
         raise SystemExit(2)
 
 

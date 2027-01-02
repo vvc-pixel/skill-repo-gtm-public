@@ -90,7 +90,7 @@ def counters_of(payload):
     out = {}
     for k, names in ALIASES.items():
         out[k] = next((float(c[n]) for n in names if c.get(n) is not None), 0.0)
-    return out if out["sent"] or out["delivered"] else None
+    return out
 
 
 def fetch_emails(hs, since, cap, notes):
@@ -131,6 +131,12 @@ def stats_fallback(hs, eid, start, end):
         return None
 
 
+def sent_at(e):
+    """When the email went out: `publishDate` is only the scheduled time, `publishedAt` the publish time."""
+    dates = [parse_hs_dt(e.get(k)) for k in ("publishDate", "publishedAt")]
+    return max((d for d in dates if d), default=None)
+
+
 def rates(c):
     sent, deliv = c["sent"], c["delivered"] or c["sent"]
 
@@ -160,7 +166,7 @@ def main():
     ap.add_argument("--baseline-days", type=int, default=90,
                     help="Trailing window for the portal-median baseline (default 90).")
     ap.add_argument("--min-sends", type=int, default=100,
-                    help="Ignore sends with fewer delivered than this for medians/flags (default 100).")
+                    help="Ignore emails sent to fewer people than this for medians/flags (default 100).")
     ap.add_argument("--outlier-pct", type=float, default=50.0,
                     help="Flag a metric this%% above/below the baseline median (default 50).")
     ap.add_argument("--max-unsub-pct", type=float, default=0.5,
@@ -176,7 +182,8 @@ def main():
     ap.add_argument("--out", metavar="PATH", help="Also write the markdown report to PATH.")
     ap.add_argument("--html", metavar="PATH", help="Also write a dark-themed HTML report.")
     ap.add_argument("--fail-exit", action="store_true",
-                    help="Exit non-zero if any send exceeds --max-unsub-pct or --max-bounce-pct.")
+                    help="Exit non-zero if any send exceeds --max-unsub-pct or --max-bounce-pct, "
+                         "or this window's stats couldn't be read.")
     args = ap.parse_args()
 
     hs = HS.connect()
@@ -187,11 +194,11 @@ def main():
     types = {t.strip().upper() for t in args.types.split(",")} if args.types else None
     notes = []
 
-    emails = fetch_emails(hs, base_start, args.max_emails, notes) or []
-    sends, stat_calls, no_stats = [], 0, 0
-    for e in emails:
-        pub = parse_hs_dt(e.get("publishDate") or e.get("publishedAt"))
-        if pub is None or pub < base_start or pub > now:
+    emails = fetch_emails(hs, base_start, args.max_emails, notes)
+    sends, stat_calls, no_stats, unread = [], 0, 0, 0
+    for e in emails or []:
+        pub = sent_at(e)
+        if "DRAFT" in (e.get("state") or "") or pub is None or pub < base_start or pub > now:
             continue
         etype = (e.get("type") or e.get("emailType") or "?").upper()
         if types and etype not in types:
@@ -202,7 +209,10 @@ def main():
             c = stats_fallback(hs, e.get("id"), pub, now)
         if c is None:
             no_stats += 1
+            unread += pub >= cur_start
             continue
+        if not (c["sent"] or c["delivered"]):
+            continue  # published, but nothing has gone out yet
         row = rates(c)
         row.update({"id": e.get("id"), "name": e.get("name") or e.get("subject") or e.get("id"),
                     "subject": e.get("subject"), "type": etype, "published": pub,
@@ -210,10 +220,12 @@ def main():
                     "recent": pub >= cur_start})
         sends.append(row)
     if no_stats:
-        notes.append(f"{no_stats} published email(s) had no readable stats (skipped)")
+        notes.append(f"{no_stats} published email(s) had no readable stats, {unread} in this window (skipped)")
+    incomplete = emails is None or unread > 0
 
     recent = [s for s in sends if s["recent"]]
-    sized = [s for s in sends if s["delivered"] >= args.min_sends]
+    # Size by sent, not delivered: a send that mostly bounced must still be flagged.
+    sized = [s for s in sends if s["sent"] >= args.min_sends]
     # Baseline excludes the current window so this week's sends don't anchor
     # their own median — unless the portal sends too rarely for that.
     baseline = [s for s in sized if not s["recent"]]
@@ -227,7 +239,7 @@ def main():
     k_up = 1 + args.outlier_pct / 100.0
     k_dn = 1 - args.outlier_pct / 100.0
     for s in recent:
-        if s["delivered"] < args.min_sends:
+        if s["sent"] < args.min_sends:
             continue
         why = []
         if s["unsub_rate"] is not None and s["unsub_rate"] > args.max_unsub_pct:
@@ -261,9 +273,9 @@ def main():
 
     L = [f"# HubSpot marketing-email digest — {label}",
          f"_Published in last {args.days}d · baseline: median of {base_lbl} "
-         f"(delivered ≥ {args.min_sends}) · generated {now:%Y-%m-%d %H:%M UTC}_\n"]
+         f"(sent ≥ {args.min_sends}) · generated {now:%Y-%m-%d %H:%M UTC}_\n"]
     needs = len(breaches) + len(bad)
-    banner = "⚠️  Needs attention" if needs else "✅  All clear"
+    banner = "⚠️  Needs attention" if needs else "⚠️  Incomplete" if incomplete else "✅  All clear"
     L.append(f"**{banner}** — {len(breaches)} send(s) over unsub/bounce thresholds, "
              f"{len(bad)} with unsub/bounce/spam well above median · {len(best)} standout(s).")
     if recent:
@@ -271,7 +283,7 @@ def main():
                  f"click {fp(agg['click_rate'])} (median {fp(med['click_rate'])}) · "
                  f"CTOR {fp(agg['ctor'])} · unsub {fp(agg['unsub_rate'])} · "
                  f"bounce {fp(agg['bounce_rate'])} · {int(tot['spam'])} spam report(s).")
-    else:
+    elif not incomplete:
         L.append("\n**No marketing emails published in the window.**")
     for n in notes:
         L.append(f"- _{n}_")
@@ -305,7 +317,7 @@ def main():
         L.append("## Window vs baseline median\n")
         L.append("| Metric | This window (pooled) | Window median | Baseline median |")
         L.append("|---|---:|---:|---:|")
-        rsized = [s for s in recent if s["delivered"] >= args.min_sends]
+        rsized = [s for s in recent if s["sent"] >= args.min_sends]
         for k, (lbl, _) in METRICS.items():
             d = 1 if k == "ctor" else 2
             L.append(f"| {lbl} rate | {fp(agg[k], d)} | {fp(median_of(rsized, k), d)} | {fp(med[k], d)} |")
@@ -335,7 +347,7 @@ def main():
         L.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
         allr = sorted(recent, key=lambda s: s["published"], reverse=True)
         for s in allr[: args.list_rows]:
-            small = " ·small" if s["delivered"] < args.min_sends else ""
+            small = " ·small" if s["sent"] < args.min_sends else ""
             L.append(f"| {s['published']:%Y-%m-%d} | {sanitize(s['name'], 45)}{small} | "
                      f"{sanitize(s['campaign'], 30)} | {s['sent']:,} | {s['delivered']:,} | "
                      f"{fp(s['open_rate'], 1)} | {fp(s['click_rate'])} | {fp(s['ctor'], 1)} | "
@@ -358,7 +370,7 @@ def main():
             "body{background:#0d1117;color:#c9d1d9;font:14px/1.55 ui-monospace,Menlo,monospace;"
             "margin:0;padding:32px;}pre{white-space:pre-wrap;word-break:break-word;}"
             "</style></head><body><pre>" + html.escape(report) + "</pre></body></html>")
-    if args.fail_exit and breaches:
+    if args.fail_exit and (breaches or incomplete):
         raise SystemExit(2)
 
 

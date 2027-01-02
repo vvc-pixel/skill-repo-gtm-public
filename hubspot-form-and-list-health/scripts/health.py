@@ -15,7 +15,7 @@ A morning "is the top of the funnel plumbing still working?" report:
 
 Read-only. Standard library only. Auth via HUBSPOT_ACCESS_TOKEN (see hs_common.py).
 Endpoints the token can't read (missing scope / Marketing Hub tier) degrade to a
-one-line note; the rest of the report still runs.
+one-line note and an Incomplete banner; the rest of the report still runs.
 
 Examples:
   python3 scripts/health.py
@@ -33,6 +33,8 @@ from collections import Counter
 from hs_common import HS, from_millis, parse_hs_dt
 
 DEFAULT_STATE = "~/.cache/gtm-skills/hubspot-list-sizes.json"
+# Named because HubSpot documents no default; blog-comment forms are left out as noise.
+FORM_TYPES = ["hubspot", "captured", "flow"]
 
 
 def sanitize(s, limit=None):
@@ -62,7 +64,7 @@ def get_paged(hs, path, params, max_items=None, key="results"):
         q = dict(params)
         if after:
             q["after"] = after
-        res = hs.get_json(f"{path}?{urllib.parse.urlencode(q)}")
+        res = hs.get_json(f"{path}?{urllib.parse.urlencode(q, doseq=True)}")
         out.extend(res.get(key, []))
         after = (res.get("paging", {}).get("next", {}) or {}).get("after")
         if not after or (max_items and len(out) >= max_items):
@@ -110,7 +112,8 @@ def count_submissions(hs, guid, cur_start, prior_start, cap):
 
 def check_forms(hs, args, cur_start, prior_start, notes):
     try:
-        forms = get_paged(hs, "/marketing/v3/forms", {"limit": 100}, max_items=args.max_forms)
+        forms = get_paged(hs, "/marketing/v3/forms", {"limit": 100, "formTypes": FORM_TYPES},
+                          max_items=args.max_forms)
     except Exception as e:
         notes.append(f"forms: not readable ({short_err(e)})"
                      + (" — needs the `forms` scope" if is_forbidden(e) else ""))
@@ -311,7 +314,7 @@ def main():
     ap.add_argument("--out", metavar="PATH", help="Also write the markdown report to PATH.")
     ap.add_argument("--html", metavar="PATH", help="Also write a dark-themed HTML report.")
     ap.add_argument("--fail-exit", action="store_true",
-                    help="Exit non-zero if a form with traffic went silent or a list shrank sharply.")
+                    help="Exit non-zero if a form went silent, a list shrank sharply, or a check was incomplete.")
     args = ap.parse_args()
 
     areas = [a.strip().lower() for a in args.areas.split(",") if a.strip()]
@@ -351,7 +354,8 @@ def main():
             shrank, grew, gone = compare_lists(lists, snap, args)
             baseline_note = f"vs snapshot from {snap.get('saved_at', '?')}"
         else:
-            baseline_note = "no prior snapshot — this run saved the baseline (no change flags yet)"
+            baseline_note = ("no prior snapshot, and --no-save means none was saved" if args.no_save else
+                             "no prior snapshot — this run saved the baseline (no change flags yet)")
         empty_active = [r for r in lists if r["type"] == "DYNAMIC" and r["exact"] and r["size"] == 0]
         if not args.no_save:
             state.setdefault("portals", {})[label] = {
@@ -371,13 +375,14 @@ def main():
         except Exception as e:
             notes.append(f"deliverability: errored ({short_err(e)})")
 
-    fail = bool(silent or shrank)
+    incomplete = bool(notes)  # every note is something that could not be fully checked
+    fail = bool(silent or shrank or incomplete)
     needs = len(silent) + len(drops) + len(shrank) + len(grew) + len(empty_active)
 
     L = [f"# HubSpot form & list health — {label}",
          f"_Window: last {args.days}d vs prior {args.days}d · generated {now:%Y-%m-%d %H:%M UTC} · "
          f"areas: {', '.join(areas)}_\n"]
-    banner = "⚠️  Needs attention" if needs else "✅  All clear"
+    banner = "⚠️  Needs attention" if needs else "⚠️  Incomplete" if incomplete else "✅  All clear"
     L.append(f"**{banner}** — {len(silent)} form(s) went silent, {len(drops)} submission drop(s), "
              f"{len(shrank)} list(s) shrank, {len(grew)} grew sharply, "
              f"{len(empty_active)} empty active list(s).")

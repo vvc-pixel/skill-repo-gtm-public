@@ -1,6 +1,6 @@
 ---
 name: hubspot-form-and-list-health
-description: Read-only HubSpot marketing-ops health check for a connected portal — forms, lists, and contact deliverability. Counts submissions per form in the recent window vs the prior window and flags forms that went silent (had traffic, now zero — usually a broken embed, redirect, or spam filter) and sudden submission drops; compares every list's size against a saved snapshot and flags lists that shrank or grew sharply plus empty active (dynamic) lists; and counts contacts that newly hard-bounced or unsubscribed in the window, all under a Needs-attention / All-clear banner. Use whenever the user wants to check HubSpot forms or lists, find broken or dead forms, see which forms stopped converting, monitor form submissions week over week, catch a list that suddenly emptied or ballooned, audit active lists, track hard bounces or unsubscribes, or get a marketing-ops morning health report — even if they don't say "skill". Auth is a private-app token (HUBSPOT_ACCESS_TOKEN). Also trigger when wiring a recurring forms/lists health check into a scheduled /loop or cron run.
+description: Read-only HubSpot marketing-ops health check for a connected portal — forms, lists, and contact deliverability. Counts submissions per form in the recent window vs the prior window and flags forms that went silent (had traffic, now zero — usually a broken embed, redirect, or spam filter) and sudden submission drops; compares every list's size against a saved snapshot and flags lists that shrank or grew sharply plus empty active (dynamic) lists; and counts contacts that newly hard-bounced or unsubscribed in the window, all under a Needs-attention / Incomplete / All-clear banner. Use whenever the user wants to check HubSpot forms or lists, find broken or dead forms, see which forms stopped converting, monitor form submissions week over week, catch a list that suddenly emptied or ballooned, audit active lists, track hard bounces or unsubscribes, or get a marketing-ops morning health report — even if they don't say "skill". Auth is a private-app token (HUBSPOT_ACCESS_TOKEN). Also trigger when wiring a recurring forms/lists health check into a scheduled /loop or cron run.
 ---
 
 # HubSpot Form & List Health (marketing-ops plumbing check)
@@ -21,7 +21,8 @@ it just quietly costs pipeline.
 Read-only. Standard library only. Auth is a **private-app token** in
 `HUBSPOT_ACCESS_TOKEN` with scopes `forms` (forms + submissions),
 `crm.lists.read` (lists), and `crm.objects.contacts.read` (deliverability). Any
-area the token can't read degrades to a one-line note; the rest still runs.
+area the token can't read degrades to a one-line note and an **Incomplete**
+banner; the rest still runs. Leave an area out on purpose with `--areas`.
 
 ## Default run
 
@@ -57,6 +58,7 @@ change flags start on the second run.
 3. **Submission drops and empty active lists** as a short worklist.
 4. **Deliverability last** — call out a jump in hard bounces (bad list source)
    or unsubscribes (content/frequency problem). A quiet run is the banner line.
+5. **Incomplete is not all clear**: say what couldn't be read.
 
 ## Flags
 
@@ -77,8 +79,8 @@ change flags start on the second run.
 - `--max-contacts N` — cap candidate contacts per deliverability signal (5000).
 - `--list-rows N` — rows per detail table (default 25).
 - `--out PATH` / `--html PATH` — also write markdown / a dark-themed HTML file.
-- `--fail-exit` — exit non-zero if a form that had traffic went silent or a list
-  shrank sharply.
+- `--fail-exit` — exit non-zero if a form that had traffic went silent, a list
+  shrank sharply, or a check was incomplete.
 
 ## Wiring into a daily `/loop`
 
@@ -87,8 +89,8 @@ change flags start on the second run.
 > lists, then the bounce/unsubscribe trend.
 
 Each iteration runs `python3 scripts/health.py`. Set `HUBSPOT_ACCESS_TOKEN` in
-the scheduler env and add `--fail-exit` to go red only on a silent form or a list
-drop. Keep `--state` on a persistent disk — an ephemeral CI runner re-baselines
+the scheduler env and add `--fail-exit` to go red only on a silent form, a list drop
+or an incomplete check. Keep `--state` on a persistent disk — an ephemeral CI runner re-baselines
 every run and never flags list changes.
 
 ## Gotchas
@@ -101,8 +103,8 @@ every run and never flags list changes.
   identical to a broken embed. Read form names before raising an alarm.
 - **Submissions are paged newest-first and capped per form** (`--max-submissions`).
   Very high-volume forms show "(capped)" and their prior count is a lower bound.
-- **Non-HubSpot forms** (collected/captured forms) may not appear in the Marketing
-  Forms API; only forms it lists are checked. Archived forms are skipped.
+- **Form types checked**: `hubspot`, `captured` (non-HubSpot forms on tracked pages)
+  and `flow`. Blog-comment and archived forms are skipped.
 - **Lists cover every object type** (contact, company, deal lists); the size comes
   from `hs_list_size`, falling back to counting memberships.
 - **Deliverability uses property history**: a contact is counted when

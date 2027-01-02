@@ -42,11 +42,14 @@ Don't fall back to another tool or invent numbers.
 
 1. **Set the two days.** Recent = the last complete UTC day; prior = the day before.
    Today is left out because a part-day always looks like a drop. **Skip weekends:** on
-   a Monday, compare Friday with Thursday. Keep the weekend if the team works it.
-2. **Count each kind on each day** (8 searches). For calls, emails, meetings and tasks,
-   filter `createdate` >= that day's start **and** < the next day's start. Add notes
-   only if asked.
-3. **Split by rep.** Read `hubspot_owner_id` and `createdate` for every record in step 2.
+   a Monday, compare Friday with Thursday; on a Tuesday, Monday with Friday. Keep
+   the weekend if the team works it.
+2. **Count each kind on each day** (10 searches). For calls, emails, meetings and tasks,
+   filter `hs_createdate` >= that day's start **and** < the next day's start. Add notes
+   only if asked. Customers' replies are logged as emails too: count those with
+   `hs_email_direction` = `INCOMING_EMAIL` and subtract them.
+3. **Split by rep.** Read `hubspot_owner_id` and `hs_createdate` for every record in step 2
+   (plus `hs_email_direction` for emails, to drop incoming ones).
    If a day has more than about 1,000 records, call `tool_guidance` for
    `query_crm_data` and get counts per owner instead.
 4. **Name the reps** with `search_owners`, by owner ID. Show the raw ID if there is no
@@ -56,7 +59,7 @@ Don't fall back to another tool or invent numbers.
    bodies or call notes.
 
 For a wider view, count each of the last 7 or 14 days and show a line per day. If the
-user wants activity by when it happened, use `hs_timestamp` instead of `createdate`.
+user wants activity by when it happened, use `hs_timestamp` instead of `hs_createdate`.
 
 ## Work out
 
@@ -64,13 +67,13 @@ user wants activity by when it happened, use `hs_timestamp` instead of `createda
   "Unassigned" out of this check.
 - **Volume drop:** team total down 40% or more.
 - The per-rep totals and the per-kind totals must both add up to the day's total.
-- If one kind can't be read, name it and leave it out of **both** days. Don't call
-  anyone dark on the strength of it.
+- If one kind can't be read, name it, leave it out of **both** days, and skip the
+  went-dark check: a rep who looks dark may have been busy there.
 
 ## How to present the result
 
 1. **Lead with a banner** - ⚠️ naming who went dark, and the volume drop if there was
-   one, or ✅ all clear.
+   one; ⚠️ incomplete if a kind couldn't be read; or ✅ all clear.
 2. **Then the volume line** - change, both counts, both dates. If the prior day was 0,
    give the counts instead of a percentage.
 3. **Then each rep's change**, biggest drops first, and what kind of activity moved.
@@ -93,7 +96,8 @@ python3 scripts/engagements.py --fail-exit
 ```
 
 It compares the two most recent days *that have activity*, **including today so far**
-and weekends, so its results can differ from the MCP workflow. `--help` lists every
+and weekends, so its results can differ from the MCP workflow. `--fail-exit` also
+fires when a kind couldn't be read. `--help` lists every
 flag.
 
 ## Gotchas

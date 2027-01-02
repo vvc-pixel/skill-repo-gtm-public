@@ -72,9 +72,10 @@ Look at every stage a deal entered on either day. A deal can move more than once
 - **Won / lost:** it entered a closed stage. Use `hs_is_closed_won` if that is the deal's
   current stage, otherwise the stage's own label.
 - **Advanced / moved back:** the new stage is later / earlier in the pipeline's order than
-  the from stage. Leaving a closed stage for an open one is "reopened".
-- If the stage order isn't available, or the from stage is unknown, list it as "moved"
-  without a direction. Don't guess from the label.
+  the from stage. Leaving a lost stage for an open one is "reopened"; leaving a won one
+  is "moved back".
+- If the stage order isn't available, the from stage is unknown, or the deal changed
+  pipeline, list it as "moved" without a direction. Don't guess from the label.
 
 ## Check before reporting
 
@@ -104,8 +105,8 @@ export HUBSPOT_ACCESS_TOKEN=pat-...
 python3 scripts/deals.py --fail-exit
 ```
 
-It compares the two most recent days *with movement*, **including today so far**, so its
-counts can differ from the MCP workflow. `--help` lists every flag.
+It compares the two most recent complete UTC days *with movement*, never today. After a
+weekend, use `--days 4` to reach Friday and Thursday. `--help` lists every flag.
 
 ## Gotchas
 
